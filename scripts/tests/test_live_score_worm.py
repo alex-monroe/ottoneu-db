@@ -13,6 +13,7 @@ from scripts.live_score_worm import (
     IDLE_RECHECK,
     GIVE_UP_BACKOFF,
     FailureStreaks,
+    backing_off,
     fingerprint,
     give_up_kickoff,
     is_due,
@@ -177,6 +178,13 @@ class TestIfDue:
         assert not is_due(row, NOW)
         assert not is_due(row, NOW + GIVE_UP_BACKOFF - timedelta(minutes=1))
         assert is_due(row, NOW + GIVE_UP_BACKOFF)
+
+    def test_backing_off_only_while_a_give_up_is_unresolved(self):
+        # An idle run must not read as a recovery while the feed is still failing.
+        assert backing_off({**state(kickoff_in=40), "failing_since": NOW.isoformat()})
+        assert not backing_off({**state(kickoff_in=40), "failing_since": None})
+        assert not backing_off(state(kickoff_in=40))
+        assert not backing_off(None)
 
     def test_reads_supabase_timestamp_format(self):
         row = {"heartbeat_at": None, "dispatched_at": "2026-11-01 17:00:00.1+00",

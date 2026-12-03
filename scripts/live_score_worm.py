@@ -200,6 +200,16 @@ def is_due(state: dict | None, now: datetime) -> bool:
     return kickoff is None or kickoff <= now + DUE_WITHIN
 
 
+def backing_off(state: dict | None) -> bool:
+    """Whether the worm is failing: a loop gave up and no pass has succeeded since.
+
+    A run that finds nothing due then exits non-zero too, so the health check
+    stays down through the outage instead of reading each idle minute as a
+    recovery (migration 067).
+    """
+    return bool(state and state.get("failing_since"))
+
+
 def read_state(supabase) -> dict | None:
     rows = supabase.table(STATE_TABLE).select("*").eq("id", 1).execute().data
     return rows[0] if rows else None
@@ -355,8 +365,14 @@ def main() -> None:
     args = parser.parse_args()
 
     supabase = get_supabase_client()
-    if args.if_due and not is_due(read_state(supabase), datetime.now(timezone.utc)):
+    state = read_state(supabase)
+    if args.if_due and not is_due(state, datetime.now(timezone.utc)):
+        if backing_off(state):
+            print(f"Every pass failing since {state['failing_since']}; next try once "
+                  f"{state['next_kickoff']} is within {DUE_WITHIN}.", file=sys.stderr)
+            sys.exit(1)
         return
+    failing_since = (state or {}).get("failing_since")
     live = LiveWorm(supabase, args.league_id, args.dry_run)
     started = datetime.now(timezone.utc)
     lead = timedelta(minutes=args.lead)
@@ -387,13 +403,17 @@ def main() -> None:
             print(f"Every {failing} failed {streaks.counts[failing]} times in a row — giving up so "
                   "the health check alerts; the timer starts a fresh loop.", file=sys.stderr)
             if not args.dry_run:
+                gave_up = datetime.now(timezone.utc)
                 write_state(supabase, heartbeat_at=None,
-                            next_kickoff=give_up_kickoff(datetime.now(timezone.utc)).isoformat())
+                            next_kickoff=give_up_kickoff(gave_up).isoformat(),
+                            failing_since=failing_since or gave_up.isoformat())
             sys.exit(1)
 
         if espn_games is not None and not args.dry_run:
             write_state(supabase, heartbeat_at=now.isoformat(),
-                        next_kickoff=state_kickoff(espn_games, now).isoformat())
+                        next_kickoff=state_kickoff(espn_games, now).isoformat(),
+                        failing_since=None)
+            failing_since = None
         if args.once:
             break
         if espn_games is not None and not keep_going(espn_games, now, lead):

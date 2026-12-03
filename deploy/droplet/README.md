@@ -15,7 +15,9 @@ last 3 minutes). A loop runs until no game is on or about to start, or for 340
 minutes; the timer starts the next one. It exits non-zero after 10 failed passes
 or 3 failed box-score scrapes in a row, so its health check alerts, and pushes
 `next_kickoff` out so `--if-due` waits 20 minutes before trying again rather
-than retrying a dead feed every minute.
+than retrying a dead feed every minute. Until a pass succeeds again
+(`live_worm_state.failing_since`), the runs in between exit non-zero too, so
+the check stays down through the outage rather than flapping up and down.
 
 ## Post Auctions
 
