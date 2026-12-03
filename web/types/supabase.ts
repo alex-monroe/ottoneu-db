@@ -740,6 +740,7 @@ export type Database = {
       live_worm_state: {
         Row: {
           dispatched_at: string | null
+          failing_since: string | null
           heartbeat_at: string | null
           id: number
           next_kickoff: string | null
@@ -747,6 +748,7 @@ export type Database = {
         }
         Insert: {
           dispatched_at?: string | null
+          failing_since?: string | null
           heartbeat_at?: string | null
           id?: number
           next_kickoff?: string | null
@@ -754,6 +756,7 @@ export type Database = {
         }
         Update: {
           dispatched_at?: string | null
+          failing_since?: string | null
           heartbeat_at?: string | null
           id?: number
           next_kickoff?: string | null

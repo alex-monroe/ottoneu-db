@@ -6,7 +6,7 @@ that knows the league has games.
 
 | | |
 |---|---|
-| **Tables** | `league_matchups` (migration 037) · `matchup_lineups` (migration 044) · `matchup_score_snapshots` (migration 053) · `matchup_score_plays` (migrations 055–059) · `live_worm_state` (migration 059) · `nfl_live_games` / `nfl_live_plays` / `nfl_live_players` (migration 066) |
+| **Tables** | `league_matchups` (migration 037) · `matchup_lineups` (migration 044) · `matchup_score_snapshots` (migration 053) · `matchup_score_plays` (migrations 055–059) · `live_worm_state` (migrations 059, 067) · `nfl_live_games` / `nfl_live_plays` / `nfl_live_players` (migration 066) |
 | **Scrapers** | `scripts/scrape_matchups.py` — `just scrape-matchups` · `scripts/scrape_lineups.py` — `just scrape-lineups` · `scripts/rebuild_score_worm.py` — `just rebuild-score-worm` (nflverse play-by-play) · `scripts/live_score_worm.py` + `scripts/espn_pbp.py` + `scripts/live_feed.py` — `just live-score-worm` (ESPN play-by-play, live) |
 | **Derivation** | `web/lib/standings.ts` + `web/lib/live-matchup.ts` + `web/lib/playoff-odds.ts` + `web/lib/score-worm.ts` (pure) · `web/lib/matchups.ts` + `web/lib/matchup-lineups.ts` + `web/lib/playoff-odds-data.ts` (fetchers) |
 | **Routes** | `/scoreboard` and `/scoreboard/[gameId]` (public) · the homepage league-status section |
