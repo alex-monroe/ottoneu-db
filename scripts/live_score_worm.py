@@ -68,6 +68,11 @@ DISPATCH_PENDING = timedelta(minutes=10)
 # (deploy/droplet/run-checked.sh); the timer starts a fresh loop a minute later.
 MAX_FAILED_PASSES = 10   # ten minutes of failed ESPN/nflverse passes
 MAX_FAILED_LINEUPS = 3   # fifteen minutes of failed Ottoneu box-score scrapes
+# How long `--if-due` waits after a loop gives up before starting another. Without
+# it, a loop that last succeeded mid-game leaves next_kickoff in the past, so a
+# feed that stays down (ESPN refusing the droplet, Dec 2026) is retried every
+# minute around the clock, days after the game ended.
+GIVE_UP_BACKOFF = timedelta(minutes=20)
 
 
 class FailureStreaks:
@@ -158,6 +163,14 @@ def state_kickoff(espn_games: list[dict], now: datetime) -> datetime:
     if any(g["state"] == "in" for g in espn_games):
         return now
     return next_kickoff(espn_games, now) or now + IDLE_RECHECK
+
+
+def give_up_kickoff(now: datetime) -> datetime:
+    """The `next_kickoff` to write when a loop gives up: due again in GIVE_UP_BACKOFF.
+
+    `is_due` fires once the kickoff is within DUE_WITHIN, so it is pushed out by both.
+    """
+    return now + GIVE_UP_BACKOFF + DUE_WITHIN
 
 
 def keep_going(espn_games: list[dict], now: datetime, lead: timedelta) -> bool:
@@ -374,7 +387,8 @@ def main() -> None:
             print(f"Every {failing} failed {streaks.counts[failing]} times in a row — giving up so "
                   "the health check alerts; the timer starts a fresh loop.", file=sys.stderr)
             if not args.dry_run:
-                write_state(supabase, heartbeat_at=None)
+                write_state(supabase, heartbeat_at=None,
+                            next_kickoff=give_up_kickoff(datetime.now(timezone.utc)).isoformat())
             sys.exit(1)
 
         if espn_games is not None and not args.dry_run:
