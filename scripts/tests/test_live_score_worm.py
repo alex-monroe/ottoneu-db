@@ -11,8 +11,10 @@ import pandas as pd
 
 from scripts.live_score_worm import (
     IDLE_RECHECK,
+    GIVE_UP_BACKOFF,
     FailureStreaks,
     fingerprint,
+    give_up_kickoff,
     is_due,
     keep_going,
     next_kickoff,
@@ -166,6 +168,15 @@ class TestIfDue:
     def test_due_with_no_state_or_no_kickoff_known(self):
         assert is_due(None, NOW)
         assert is_due(state(), NOW)
+
+    def test_a_loop_that_gave_up_is_not_due_again_until_the_backoff_passes(self):
+        # A loop whose last good pass was mid-game must not be restarted every
+        # minute while the feed stays down.
+        row = {"heartbeat_at": None, "dispatched_at": None,
+               "next_kickoff": give_up_kickoff(NOW).isoformat()}
+        assert not is_due(row, NOW)
+        assert not is_due(row, NOW + GIVE_UP_BACKOFF - timedelta(minutes=1))
+        assert is_due(row, NOW + GIVE_UP_BACKOFF)
 
     def test_reads_supabase_timestamp_format(self):
         row = {"heartbeat_at": None, "dispatched_at": "2026-11-01 17:00:00.1+00",
