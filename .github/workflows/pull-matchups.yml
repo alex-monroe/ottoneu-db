@@ -39,6 +39,12 @@ on:
     - cron: "*/5 0-4 * * 1"
     # Tuesday 00:00–04:55 UTC (Mon 8pm–12:55am EDT) — the Monday night game.
     - cron: "*/5 0-4 * * 2"
+    # Tuesday 13:00–23:00 UTC hourly — the finalize pass. Ottoneu flips a
+    # week's games from in-progress to "Final" sometime on Tuesday (scores are
+    # settled overnight, but the label lags), and standings and playoff odds
+    # count only final games. Without this, the flip waited for Wednesday's
+    # 11:00 run — and GitHub's delays on that run can stretch it further.
+    - cron: "0 13-23 * * 2"
     # Friday 00:00–04:55 UTC (Thu 8pm–12:55am EDT) — the Thursday night game.
     # Added with the lineup scrape: the live matchup projection is only as live
     # as its last run, and Thursday is when a week's first lineups start scoring.
