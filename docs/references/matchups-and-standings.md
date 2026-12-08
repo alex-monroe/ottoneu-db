@@ -88,7 +88,10 @@ standings.
 `pull-matchups.yml` runs daily at 11:00 UTC (the baseline, and off-season the
 only one that matters), then every 5 minutes (GitHub's minimum cron interval)
 through the Sunday afternoon and evening windows and the Thursday-, Sunday- and
-Monday-night games. The 5-minute cadence is what gives the *live* score worm
+Monday-night games. It also runs hourly on Tuesday 13:00–23:00 UTC: Ottoneu
+marks a week's games "Final" sometime on Tuesday, well after the scores settle,
+and standings and playoff odds count only final games, so without that pass
+they waited for Wednesday's 11:00 run. The 5-minute cadence is what gives the *live* score worm
 its resolution, and it is a target, not a guarantee: in October 2026 GitHub
 fired a whole Sunday window (17:00–04:55 UTC) five times, roughly every two
 hours. That is why the worm no longer depends on this schedule: during games it
