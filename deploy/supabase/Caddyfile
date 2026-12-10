@@ -6,6 +6,14 @@
 {$PROXY_DOMAIN} {
 	@api path /rest/v1/* /auth/v1/*
 	handle @api {
+		# Envoy accepts a key only in the `apikey` header and never reads
+		# Authorization. Clients behind a proxy that swaps in the secret key
+		# only for `Authorization: Bearer` (remote agents with a network
+		# secret) would send a placeholder `apikey` and get 401, so copy an
+		# sb_secret_ bearer into `apikey`. Envoy still compares it exactly;
+		# browser JWTs (`Bearer eyJ...`) don't match and pass through.
+		@bearer_secret header_regexp bearer Authorization ^Bearer\s+(sb_secret_\S+)$
+		request_header @bearer_secret apikey {re.bearer.1}
 		reverse_proxy api-gw:8000
 	}
 
