@@ -655,12 +655,15 @@ def league_games(supabase, league_id: int) -> list[dict]:
     return [r for r in rows if r["season"] == season]
 
 
+LIVE_PLAY_SOURCES = ["espn", "cbs"]
+
+
 def rebuilt_weeks(supabase, league_id: int, season: int) -> set[int]:
     """Weeks already rebuilt from nflverse. A week whose rows still include live
-    ESPN plays (scripts/live_score_worm.py) is not: it is rebuilt once over."""
+    plays (scripts/live_score_worm.py, CBS or ESPN) is not: it is rebuilt once over."""
     filters = [("eq", "league_id", league_id), ("eq", "season", season)]
     rows = fetch_all_rows(supabase, TABLE, "week", filters=[*filters, ("eq", "seq", 1)])
-    live = fetch_all_rows(supabase, TABLE, "week", filters=[*filters, ("eq", "source", "espn")])
+    live = fetch_all_rows(supabase, TABLE, "week", filters=[*filters, ("in_", "source", LIVE_PLAY_SOURCES)])
     return {r["week"] for r in rows} - {r["week"] for r in live}
 
 

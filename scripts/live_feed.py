@@ -2,10 +2,11 @@
 
 The live loop (scripts/live_score_worm.py) builds, every pass, one frame of
 nflverse-shaped plays for the live NFL week: nflverse for the games it has
-published, ESPN for the rest. This module writes that frame out *before* any
-league's scoring or lineups touch it, so another app on this database — Roster
-Loom (alex-monroe/fantasy-pulse), which aggregates leagues with their own
-scoring — can score the same plays its own way instead of scraping ESPN again.
+published, CBS Sports (`cbs`, or ESPN with `--feed espn`) for the rest. This
+module writes that frame out *before* any league's scoring or lineups touch it,
+so another app on this database — Roster Loom (alex-monroe/fantasy-pulse),
+which aggregates leagues with their own scoring — can score the same plays its
+own way instead of scraping live feeds again.
 
 - `nfl_live_games`: each NFL game's state, feed and game clock.
 - `nfl_live_plays`: each timed play's wall-clock time, game seconds elapsed, and
@@ -224,7 +225,7 @@ def game_rows(
             "game_id": game["game_id"],
             "season": season,
             "week": week,
-            "espn_event": game.get("event"),
+            "espn_event": game.get("espn_event", game.get("event")),
             "home_team": game["home"],
             "away_team": game["away"],
             "kickoff": game.get("kickoff"),

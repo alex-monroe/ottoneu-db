@@ -1,8 +1,9 @@
 name: Live Score Worm
 
 # Keeps the live week's score worms current, play by play, while NFL games are
-# on (scripts/live_score_worm.py): ESPN play-by-play for games in progress,
-# nflverse for games it has published, Ottoneu's box scores for lineups.
+# on (scripts/live_score_worm.py): CBS Sports play-by-play (default; `--feed espn`
+# also supported) for games in progress, nflverse for games it has published,
+# Ottoneu's box scores for lineups.
 #
 # Manual runs only. The worm runs on the DigitalOcean droplet: a systemd timer
 # starts `live_score_worm.py --loop --if-due` every minute (deploy/droplet/).

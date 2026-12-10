@@ -6,8 +6,8 @@ that knows the league has games.
 
 | | |
 |---|---|
-| **Tables** | `league_matchups` (migration 037) · `matchup_lineups` (migration 044) · `matchup_score_snapshots` (migration 053) · `matchup_score_plays` (migrations 055–059) · `live_worm_state` (migrations 059, 067) · `nfl_live_games` / `nfl_live_plays` / `nfl_live_players` (migration 066) |
-| **Scrapers** | `scripts/scrape_matchups.py` — `just scrape-matchups` · `scripts/scrape_lineups.py` — `just scrape-lineups` · `scripts/rebuild_score_worm.py` — `just rebuild-score-worm` (nflverse play-by-play) · `scripts/live_score_worm.py` + `scripts/espn_pbp.py` + `scripts/live_feed.py` — `just live-score-worm` (ESPN play-by-play, live) |
+| **Tables** | `league_matchups` (migration 037) · `matchup_lineups` (migration 044) · `matchup_score_snapshots` (migration 053) · `matchup_score_plays` (migrations 055–059, 068) · `live_worm_state` (migrations 059, 067) · `nfl_live_games` / `nfl_live_plays` / `nfl_live_players` (migrations 066, 068) |
+| **Scrapers** | `scripts/scrape_matchups.py` — `just scrape-matchups` · `scripts/scrape_lineups.py` — `just scrape-lineups` · `scripts/rebuild_score_worm.py` — `just rebuild-score-worm` (nflverse play-by-play) · `scripts/live_score_worm.py` + `scripts/cbs_pbp.py` + `scripts/espn_pbp.py` + `scripts/live_feed.py` — `just live-score-worm` (CBS Sports play-by-play by default, `--feed espn` supported) |
 | **Derivation** | `web/lib/standings.ts` + `web/lib/live-matchup.ts` + `web/lib/playoff-odds.ts` + `web/lib/score-worm.ts` (pure) · `web/lib/matchups.ts` + `web/lib/matchup-lineups.ts` + `web/lib/playoff-odds-data.ts` (fetchers) |
 | **Routes** | `/scoreboard` and `/scoreboard/[gameId]` (public) · the homepage league-status section |
 | **MCP tools** | `get_scoreboard` · `get_standings` (incl. playoff odds) |
@@ -327,41 +327,52 @@ rebuild, while the games are on. It writes the same `matchup_score_plays` rows,
 so the game page and `/matchup` show the full worm (Clock, Minutes played,
 Win %, and the cone) for games in progress, with no separate chart code.
 
-- **Two feeds, chosen per NFL game.** nflverse is the source of truth: every NFL
-  game it has published (one with an `END GAME` row, usually within a day of
-  the final whistle) comes from nflverse. Every other game that has kicked off
-  comes from ESPN's unlisted core API (`scripts/espn_pbp.py`), which has each
-  play within a minute or so. So Thursday's game switches to nflverse on
-  Friday while Sunday's are still live from ESPN. Each row's `source` column
-  (migration 059) records its feed.
-- **ESPN plays are reshaped into nflverse rows** (`espn_rows`), so
-  `play_points` scores both feeds the same way. ESPN gives each play's
-  participants with a role (passer, rusher, receiver, scorer, kicker, fumbler,
-  patPasser, ...), mapped to gsis ids through the nflverse roster's `espn_id`
-  column (100% of active skill players in 2026). Yardage comes from the play
-  text, because `statYardage` is the net of the whole play. Several traps
-  turned up in testing, and each has a test in `scripts/tests/test_espn_pbp.py`:
-  a two-point try's "is incomplete" or "is sacked" after a caught touchdown;
-  holding downfield (yards stop at the spot of the foul); fumbles (yards stop
-  where the ball was recovered, and "RECOVERED by" in capitals means the
-  defense got it); ESPN naming the pass rusher as the fumbler on a strip sack;
-  and "No Play" penalties on plays of any type.
-- **Accuracy:** scored from ESPN alone, 2026 weeks 5, 6 and 7 match Ottoneu's
-  box scores for 95, 103 and 103 of 107–108 started player-games. The misses
-  are laterals (not modelled), trick plays, and stat corrections ESPN hasn't
-  picked up. Each miss lasts only until nflverse publishes that game.
+- **Live feed + nflverse, chosen per NFL game.** nflverse is the source of
+  truth: every NFL game it has published (one with an `END GAME` row, usually
+  within a day of the final whistle) comes from nflverse. Every other game
+  that has kicked off comes from the selected live play-by-play feed
+  (`--feed`, defaulting to `'cbs'` in `scripts/cbs_pbp.py`, with `--feed espn`
+  selecting `scripts/espn_pbp.py`). So Thursday's game switches to nflverse on
+  Friday while Sunday's are still live. Each row's `source` column
+  (migration 059, widened to allow `'cbs'` in migration 068) records its feed.
+- **CBS Sports is the default live feed** (`scripts/cbs_pbp.py`):
+  `fetch_week_games` parses the Next.js Flight payload inside
+  `www.cbssports.com/nfl/scoreboard/{season}/{stage}/{week}/` (Super Bowl
+  skips week 22 to `/post/23/`), and `fetch_game_bundle` queries CBS
+  Gametracker's composite NAPI endpoint
+  (`/napi/resource/game/{id}?resources=homeTeam,awayTeam,scoringPlays,scoringPlayerStats,scoringScoreboard`)
+  for status, player stats, and `scoring.plays`. `cbs_rows` reshapes each
+  play into nflverse rows so `play_points` scores both feeds identically, and
+  appends a synthetic `"END GAME"` row when `game["state"] == "post"`. Players
+  map to gsis IDs via `CbsRosterIndex` (normalized names plus
+  team/position/jersey/abbreviation fallbacks, tested in
+  `scripts/tests/test_cbs_pbp.py`), handling colliding or unlisted CBS player
+  IDs via `CbsRosterIndex.match_abbrev`, replay-reviewed catch+fumbles where
+  `CompletePass.receiver == "0"`, out-of-bounds fumbles
+  (`team_in_possession == "0"`) not treated as `fumble_lost = 1`, and two-point
+  `CompletePass` subplays not setting `complete_pass = 1`. Against 2026 Week 13
+  nflverse PBP (14 games, 2,207 rows), CBS rows matched 278 of 285 skill and
+  kicker scorers exactly with 0 unmapped scorers; any residual difference clears
+  once nflverse publishes the game.
+- **ESPN fallback (`--feed espn`, `scripts/espn_pbp.py`)** reshapes ESPN
+  core API plays via `espn_rows`, mapping participants through `espn_id` and
+  deriving yardage from play text (edge cases covered in
+  `scripts/tests/test_espn_pbp.py`, e.g., two-point try text, downfield
+  holding, fumble recovery capitalization, strip-sack fumblers, and "No Play"
+  penalties). Scored from ESPN alone, 2026 weeks 5, 6 and 7 match Ottoneu's
+  box scores for 95, 103 and 103 of 107–108 started player-games.
 - **A week still being played** differs from a rebuilt one in three ways.
   A game without an `END GAME` row stops its clock at its latest play instead
   of running to 60 minutes (`GameClock(finished=False)`). NFL games not yet
   started still count: their starters bring 60 minutes and their whole
   projection. And there is no closing "Adjustment to Ottoneu's final" row
   (`adjust=False`), because Ottoneu's live totals are a moving figure too.
-  `rebuilt_weeks` ignores any week that still has an `espn` row, so the daily
-  rebuild redoes it from nflverse alone once it is over.
+  `rebuilt_weeks` ignores any week that still has a `'cbs'` or `'espn'` row, so
+  the daily rebuild redoes it from nflverse alone once it is over.
 - **The worm's last point is the last scoring play.** Between scores, the page's
   live projection and score are newer than the chart.
-- The footnote says "live from ESPN's play-by-play" (`WormSource` `live`), and
-  the Win % summary gives the current odds instead of a winner.
+- The footnote says "from live play-by-play" (`WormSource` `live`), and the
+  Win % summary gives the current odds instead of a winner.
 - **Open pages refresh themselves.** While the loop's heartbeat in
   `live_worm_state` is under 3 minutes old (`fetchGamesAreLive`,
   `web/lib/live-worm.ts`) and the matchup isn't final, `/scoreboard/[gameId]`
@@ -392,10 +403,11 @@ Win %, and the cone) for games in progress, with no separate chart code.
 
 Roster Loom (`alex-monroe/fantasy-pulse`) shares this database and shows live
 scores for Sleeper, Yahoo, ESPN and Ottoneu leagues with their own scoring.
-Rather than scrape ESPN a second time, it reads the plays this loop already
-fetches. Every pass, `scripts/live_feed.py` writes the week's frame (nflverse
-games plus ESPN games, as `week_frame` builds it) *before* this league's
-lineups or scoring touch it (migration 066):
+Rather than scrape live play-by-play a second time, it reads the plays this
+loop already fetches. Every pass, `scripts/live_feed.py` writes the week's frame
+(nflverse games plus live CBS or ESPN games, as `week_frame` builds it)
+*before* this league's lineups or scoring touch it (migration 066; `'cbs'`
+source added in migration 068):
 
 - `nfl_live_games`: each NFL game's state, feed and game clock.
 - `nfl_live_plays`: each timed play's time, game seconds elapsed, and each
@@ -426,10 +438,10 @@ that, and the workflow is manual only now.
   away or one in the last 4½ hours, no heartbeat has arrived in 3 minutes, no
   GitHub dispatch is pending (the test `dispatch_live_worm()` made), and the
   `next_kickoff` in `live_worm_state` is not still in the future. So the
-  decision to start needs no ESPN call. Without the schedule it falls back to
+  decision to start needs no live feed call. Without the schedule it falls back to
   `next_kickoff` alone.
   Each run reports to Healthchecks.io (check `live-worm`).
-- `just live-score-worm --loop` makes a pass every 60 seconds: ESPN, then
+- `just live-score-worm --loop` makes a pass every 60 seconds: CBS Sports (or ESPN with `--feed espn`), then
   nflverse when a finished game might have landed (at most every 30 minutes),
   then Ottoneu's box scores (lineups and live points, via
   `scrape_lineups.scrape_week`) every 5th pass. It rewrites only the games
@@ -446,7 +458,7 @@ that, and the workflow is manual only now.
 - With no game left in the week it sets `next_kickoff` a day out. The
   schedule already keeps off-season and mid-week runs from starting a loop;
   this keeps the timer from restarting one every minute for the rest of a
-  game's window after ESPN has called it final.
+  game's window after the live feed has called it final.
 
 #### Minutes played: the worm by lineup minutes, not the clock
 

@@ -50,7 +50,7 @@ export interface ScoreSnapshot {
 /**
  * Where a game's worm comes from: `plays` once the week has been rebuilt from
  * nflverse play-by-play; `live` while it is being drawn play by play during the
- * week (scripts/live_score_worm.py, ESPN's feed for NFL games nflverse has not
+ * week (scripts/live_score_worm.py, CBS Sports or ESPN for NFL games nflverse has not
  * published yet); `scrapes` (the lineup-scrape snapshots) when neither exists.
  */
 export type WormSource = "plays" | "live" | "scrapes";
@@ -235,7 +235,7 @@ export function dayTicks(points: WormPoint[]): { index: number; label: string }[
 const SOURCE_NOTE: Record<WormSource, string> = {
   plays: "One point per scoring play, rebuilt from NFL play-by-play.",
   live:
-    "One point per scoring play, live from ESPN's play-by-play; each NFL game is redrawn from nflverse once it is published, and the week is checked against Ottoneu's finals when it ends.",
+    "One point per scoring play, from live play-by-play; each NFL game is redrawn from nflverse once it is published, and the week is checked against Ottoneu's finals when it ends.",
   scrapes:
     "One point per score update, read during game windows; rebuilt play by play once the week's games are final.",
 };
