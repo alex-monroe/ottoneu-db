@@ -11,7 +11,7 @@ decisions behind it and the migration steps are in
 | `rest` | `postgrest/postgrest:v14.18` | the REST API (`/rest/v1`) |
 | `auth` | `supabase/gotrue:v2.197.0` | sign-in for fantasy-pulse (`/auth/v1`) |
 | `api-gw` | `envoyproxy/envoy:v1.39.6` | checks API keys (legacy JWTs and `sb_publishable_`/`sb_secret_`), bound to `127.0.0.1:8000` |
-| `caddy` | `caddy:2.10` | TLS on 80/443 (Let's Encrypt); passes only `/rest/v1/*` and `/auth/v1/*` |
+| `caddy` | `caddy:2.10` | TLS on 80/443 (Let's Encrypt); passes only `/rest/v1/*` and `/auth/v1/*`; copies an `Authorization: Bearer sb_secret_…` into `apikey` (Envoy checks only `apikey`) |
 
 Not run: Studio, postgres-meta, Supavisor, Storage, Realtime, Functions,
 imgproxy, analytics. Their images were removed after setup.
