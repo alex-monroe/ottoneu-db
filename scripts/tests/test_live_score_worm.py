@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 
 from scripts.live_score_worm import (
+    GAME_WINDOW,
     IDLE_RECHECK,
     GIVE_UP_BACKOFF,
     FailureStreaks,
@@ -20,6 +21,8 @@ from scripts.live_score_worm import (
     keep_going,
     next_kickoff,
     pick_sources,
+    schedule_due,
+    schedule_kickoffs,
     state_kickoff,
     week_frame,
 )
@@ -190,6 +193,55 @@ class TestIfDue:
         row = {"heartbeat_at": None, "dispatched_at": "2026-11-01 17:00:00.1+00",
                "next_kickoff": "2026-11-01T18:40:00.349816+00:00"}
         assert is_due(row, NOW)
+
+
+class TestScheduleKickoffs:
+    """`--if-due` reads kickoffs from nflverse's schedule, so the droplet can
+    tell a game is near without asking ESPN (which refused it, Dec 2026)."""
+
+    GAMES = pd.DataFrame([
+        # gametime is Eastern: 13:00 EST is 18:00 UTC.
+        {"game_type": "REG", "gameday": "2026-11-01", "gametime": "13:00"},
+        {"game_type": "REG", "gameday": "2026-11-01", "gametime": "20:20"},
+        {"game_type": "REG", "gameday": "2026-07-01", "gametime": "13:00"},  # EDT: 17:00 UTC
+        {"game_type": "PRE", "gameday": "2026-08-01", "gametime": "19:00"},
+        {"game_type": "REG", "gameday": None, "gametime": None},  # not yet scheduled
+    ])
+
+    def test_parses_eastern_kickoffs_to_utc_regular_season_only(self):
+        assert schedule_kickoffs(self.GAMES) == [
+            datetime(2026, 7, 1, 17, 0, tzinfo=timezone.utc),
+            datetime(2026, 11, 1, 18, 0, tzinfo=timezone.utc),
+            datetime(2026, 11, 2, 1, 20, tzinfo=timezone.utc),
+        ]
+
+    def test_due_from_15_minutes_before_kickoff_until_the_game_window_ends(self):
+        kickoff = datetime(2026, 11, 1, 18, 0, tzinfo=timezone.utc)
+        assert not schedule_due([kickoff], kickoff - timedelta(minutes=16))
+        assert schedule_due([kickoff], kickoff - timedelta(minutes=15))
+        assert schedule_due([kickoff], kickoff + GAME_WINDOW - timedelta(minutes=1))
+        assert not schedule_due([kickoff], kickoff + GAME_WINDOW)
+
+    def test_schedule_decides_when_known(self):
+        on = [NOW - timedelta(minutes=30)]
+        far = [NOW + timedelta(days=3)]
+        assert is_due(None, NOW, on)
+        assert not is_due(None, NOW, far)
+        # A stale stored kickoff no longer starts a loop the schedule has no game for.
+        assert not is_due(state(kickoff_in=-600), NOW, far)
+        assert not is_due(state(kickoff_in=None), NOW, far)
+
+    def test_a_future_stored_kickoff_holds_the_start_back(self):
+        on = [NOW - timedelta(minutes=30)]
+        # The give-up backoff, or a loop that saw the day's games end.
+        assert not is_due(state(kickoff_in=40), NOW, on)
+        assert is_due(state(kickoff_in=10), NOW, on)
+        assert is_due(state(kickoff_in=-1), NOW, on)
+
+    def test_another_loop_running_still_wins(self):
+        on = [NOW - timedelta(minutes=30)]
+        assert not is_due(state(minutes_ago_heartbeat=1, kickoff_in=0), NOW, on)
+        assert not is_due(state(minutes_ago_dispatch=5, kickoff_in=0), NOW, on)
 
 
 class TestGamesInProgress:

@@ -24,7 +24,9 @@ gap to Ottoneu's final.
 `--loop --if-due` is what the DigitalOcean droplet runs: a systemd timer starts
 it every minute (deploy/droplet/ottoneu-live-worm.*), and `--if-due` exits at
 once unless a kickoff is within 15 minutes or a game is on, and no other loop is
-running. (GitHub's cron fired too rarely on game days; Supabase pg_cron
+running. The kickoffs come from nflverse's published schedule (games.csv,
+cached for SCHEDULE_MAX_AGE), so deciding when to start needs no ESPN call;
+ESPN is only asked once a game is near. (GitHub's cron fired too rarely on game days; Supabase pg_cron
 dispatched .github/workflows/live-score-worm.yml until migration 065.) A loop
 passes ESPN every `--interval` seconds, the Ottoneu box scores (lineups, live
 points) every `--lineup-every` passes, nflverse every 30 minutes. It writes a
@@ -46,6 +48,8 @@ import os
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
@@ -73,6 +77,13 @@ MAX_FAILED_LINEUPS = 3   # fifteen minutes of failed Ottoneu box-score scrapes
 # feed that stays down (ESPN refusing the droplet, Dec 2026) is retried every
 # minute around the clock, days after the game ended.
 GIVE_UP_BACKOFF = timedelta(minutes=20)
+# nflverse's schedule, for `--if-due`: a game counts as on from its kickoff until
+# GAME_WINDOW later (a game with overtime and a long delay runs about four hours;
+# a loop that sees it still in progress keeps going past the window anyway).
+GAME_WINDOW = timedelta(hours=4, minutes=30)
+SCHEDULE_CACHE = Path(__file__).resolve().parents[1] / ".cache" / "live_worm_games.csv"
+SCHEDULE_MAX_AGE = timedelta(hours=6)
+_SCHEDULE_ZONE = ZoneInfo("America/New_York")  # games.csv gametime is Eastern
 
 
 class FailureStreaks:
@@ -181,22 +192,63 @@ def keep_going(espn_games: list[dict], now: datetime, lead: timedelta) -> bool:
     return upcoming is not None and upcoming - now <= lead
 
 
-def is_due(state: dict | None, now: datetime) -> bool:
+def schedule_kickoffs(games: pd.DataFrame) -> list[datetime]:
+    """Every regular-season kickoff in nflverse's games.csv, in UTC (pure)."""
+    reg = games[(games["game_type"] == "REG") & games["gameday"].notna() & games["gametime"].notna()]
+    return sorted(
+        datetime.fromisoformat(f"{day}T{time_}").replace(tzinfo=_SCHEDULE_ZONE).astimezone(timezone.utc)
+        for day, time_ in zip(reg["gameday"], reg["gametime"]))
+
+
+def schedule_due(kickoffs: list[datetime], now: datetime) -> bool:
+    """Whether a scheduled game kicks off within 15 minutes or may still be on."""
+    return any(k - DUE_WITHIN <= now < k + GAME_WINDOW for k in kickoffs)
+
+
+def load_kickoffs(now: datetime) -> list[datetime] | None:
+    """nflverse's kickoffs, from a cache refreshed every SCHEDULE_MAX_AGE.
+
+    A failed download falls back to the stale cache; with neither, None, and
+    `is_due` goes by the stored next_kickoff alone, as before.
+    """
+    fresh = SCHEDULE_CACHE.exists() and (
+        now - datetime.fromtimestamp(SCHEDULE_CACHE.stat().st_mtime, timezone.utc) < SCHEDULE_MAX_AGE)
+    if not fresh:
+        try:
+            resp = requests.get(worm.GAMES_URL, timeout=60)
+            resp.raise_for_status()
+            SCHEDULE_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            SCHEDULE_CACHE.write_bytes(resp.content)
+        except (requests.RequestException, OSError) as exc:
+            print(f"  nflverse schedule not refreshed: {exc}", file=sys.stderr)
+    try:
+        return schedule_kickoffs(pd.read_csv(SCHEDULE_CACHE))
+    except Exception as exc:  # noqa: BLE001 — no schedule: fall back to the stored kickoff
+        print(f"  nflverse schedule unavailable: {exc}", file=sys.stderr)
+        return None
+
+
+def is_due(state: dict | None, now: datetime, kickoffs: list[datetime] | None = None) -> bool:
     """Whether a scheduler firing every minute should start a loop now.
 
     The test pg_cron's `dispatch_live_worm` made (migration 059): no other loop running
     (no heartbeat in the last 3 minutes, no GitHub dispatch in the last 10) and
-    the next kickoff within 15 minutes or past. With no state, run once to learn it.
+    a game near or on. With nflverse's `kickoffs`, the schedule says whether one
+    is, and a stored next_kickoff still in the future holds the start back: a
+    loop that gave up (the backoff) or one that saw the day's games end and
+    wrote the next kickoff. Without them, the stored next_kickoff decides
+    alone, within 15 minutes or past; with no state, run once to learn it.
     """
-    if not state:
-        return True
     heartbeat, dispatched, kickoff = (
-        _parse_time(state[k]) if state.get(k) else None
+        _parse_time(state[k]) if state and state.get(k) else None
         for k in ("heartbeat_at", "dispatched_at", "next_kickoff"))
     if heartbeat and heartbeat > now - HEARTBEAT_FRESH:
         return False
     if dispatched and dispatched > now - DISPATCH_PENDING:
         return False
+    if kickoffs is not None:
+        held = kickoff is not None and kickoff > now + DUE_WITHIN
+        return not held and schedule_due(kickoffs, now)
     return kickoff is None or kickoff <= now + DUE_WITHIN
 
 
@@ -366,7 +418,8 @@ def main() -> None:
 
     supabase = get_supabase_client()
     state = read_state(supabase)
-    if args.if_due and not is_due(state, datetime.now(timezone.utc)):
+    checked = datetime.now(timezone.utc)
+    if args.if_due and not is_due(state, checked, load_kickoffs(checked)):
         if backing_off(state):
             print(f"Every pass failing since {state['failing_since']}; next try once "
                   f"{state['next_kickoff']} is within {DUE_WITHIN}.", file=sys.stderr)
