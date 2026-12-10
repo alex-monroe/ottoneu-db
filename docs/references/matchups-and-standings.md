@@ -421,9 +421,13 @@ that, and the workflow is manual only now.
 
 - A systemd timer on the droplet starts
   `live_score_worm.py --loop --if-due` every minute (`deploy/droplet/`).
-  `--if-due` exits at once unless the next kickoff in `live_worm_state` is less
-  than 15 minutes away or already past, no heartbeat has arrived in 3 minutes,
-  and no GitHub dispatch is pending (the test `dispatch_live_worm()` made).
+  `--if-due` exits at once unless nflverse's schedule (`games.csv`, cached in
+  `.cache/live_worm_games.csv` for 6 hours) has a kickoff less than 15 minutes
+  away or one in the last 4½ hours, no heartbeat has arrived in 3 minutes, no
+  GitHub dispatch is pending (the test `dispatch_live_worm()` made), and the
+  `next_kickoff` in `live_worm_state` is not still in the future. So the
+  decision to start needs no ESPN call. Without the schedule it falls back to
+  `next_kickoff` alone.
   Each run reports to Healthchecks.io (check `live-worm`).
 - `just live-score-worm --loop` makes a pass every 60 seconds: ESPN, then
   nflverse when a finished game might have landed (at most every 30 minutes),
@@ -439,10 +443,10 @@ that, and the workflow is manual only now.
   failed box-score scrapes in a row, so the health check alerts. Between Sunday's late
   games and Sunday night's game it exits and is restarted 15 minutes before
   kickoff.
-- With no game in sight it sets `next_kickoff` a day out, so off-season and
-  mid-week runs exit at once. The week rolls over on Wednesday
-  (Ottoneu's windows run Wednesday to Tuesday), and that day's run finds
-  Thursday's kickoff.
+- With no game left in the week it sets `next_kickoff` a day out. The
+  schedule already keeps off-season and mid-week runs from starting a loop;
+  this keeps the timer from restarting one every minute for the rest of a
+  game's window after ESPN has called it final.
 
 #### Minutes played: the worm by lineup minutes, not the clock
 
