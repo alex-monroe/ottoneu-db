@@ -11,13 +11,14 @@ probability and cone, from a mix of two play-by-play feeds, chosen per NFL game:
 
 - **nflverse**, the source of truth, for every NFL game it has published (one
   with an END GAME row). nflverse publishes a game within a day of its end.
-- **ESPN** (scripts/espn_pbp.py) for every other game that has kicked off,
-  within a minute of each play.
+- **CBS Sports** (scripts/cbs_pbp.py, default) or **ESPN** (scripts/espn_pbp.py,
+  with `--feed espn`) for every other game that has kicked off, within a minute
+  of each play.
 
 NFL games not yet started still count: their starters bring 60 minutes and their
 whole projection, so progress and win probability reflect the games to come.
 Rows are labelled with their feed (`source`), and a week is not treated as
-rebuilt until none is 'espn' — once it is over, the daily
+rebuilt until none is `'cbs'` or `'espn'` — once it is over, the daily
 scripts/rebuild_score_worm.py run rebuilds it from nflverse alone and closes any
 gap to Ottoneu's final.
 
@@ -25,10 +26,11 @@ gap to Ottoneu's final.
 it every minute (deploy/droplet/ottoneu-live-worm.*), and `--if-due` exits at
 once unless a kickoff is within 15 minutes or a game is on, and no other loop is
 running. The kickoffs come from nflverse's published schedule (games.csv,
-cached for SCHEDULE_MAX_AGE), so deciding when to start needs no ESPN call;
-ESPN is only asked once a game is near. (GitHub's cron fired too rarely on game days; Supabase pg_cron
-dispatched .github/workflows/live-score-worm.yml until migration 065.) A loop
-passes ESPN every `--interval` seconds, the Ottoneu box scores (lineups, live
+cached for SCHEDULE_MAX_AGE), so deciding when to start needs no external live
+feed call; the live provider is only asked once a game is near. (GitHub's cron
+fired too rarely on game days; Supabase pg_cron dispatched
+.github/workflows/live-score-worm.yml until migration 065.) A loop polls the
+live feed every `--interval` seconds, the Ottoneu box scores (lineups, live
 points) every `--lineup-every` passes, nflverse every 30 minutes. It writes a
 heartbeat and the next kickoff (now, while a game is on) to `live_worm_state`,
 which is how `--if-due` knows when to start one and that one is running. It
@@ -49,11 +51,13 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
 
+from scripts import cbs_pbp
 from scripts import espn_pbp
 from scripts import live_feed
 from scripts import rebuild_score_worm as worm
@@ -61,7 +65,10 @@ from scripts.config import LEAGUE_ID, get_supabase_client
 from scripts.scrape_lineups import games_for_week, scrape_week
 
 STATE_TABLE = "live_worm_state"
+LIVE_FEEDS = ("cbs", "espn")
 NFLVERSE_REFRESH = timedelta(minutes=30)
+CBS_SCHEDULE_REFRESH = timedelta(minutes=10)
+CBS_POLL_LEAD = timedelta(minutes=5)
 # With no game in sight, look again in a day (--if-due reads this as the next kickoff).
 IDLE_RECHECK = timedelta(days=1)
 # `--if-due`'s windows, the ones pg_cron's dispatch_live_worm used (migration 059).
@@ -70,7 +77,7 @@ HEARTBEAT_FRESH = timedelta(minutes=3)
 DISPATCH_PENDING = timedelta(minutes=10)
 # A loop that keeps failing exits non-zero, so the droplet's health check alerts
 # (deploy/droplet/run-checked.sh); the timer starts a fresh loop a minute later.
-MAX_FAILED_PASSES = 10   # ten minutes of failed ESPN/nflverse passes
+MAX_FAILED_PASSES = 10   # ten minutes of failed live/nflverse passes
 MAX_FAILED_LINEUPS = 3   # fifteen minutes of failed Ottoneu box-score scrapes
 # How long `--if-due` waits after a loop gives up before starting another. Without
 # it, a loop that last succeeded mid-game leaves next_kickoff in the past, so a
@@ -103,57 +110,72 @@ class FailureStreaks:
 
 # --- Feeds -------------------------------------------------------------------
 
-def espn_gsis_map(season: int) -> dict[str, str]:
+def espn_gsis_map(season: int, raw_roster: pd.DataFrame | None = None) -> dict[str, str]:
     """ESPN athlete id -> gsis id, from the nflverse roster's `espn_id` column."""
-    roster = pd.read_parquet(io.BytesIO(worm._download(worm.ROSTER_URL.format(season=season))))
+    roster = (
+        raw_roster
+        if raw_roster is not None
+        else pd.read_parquet(io.BytesIO(worm._download(worm.ROSTER_URL.format(season=season))))
+    )
     pairs = roster[["espn_id", "gsis_id"]].dropna().drop_duplicates()
     return {str(int(float(espn))): gsis for espn, gsis in pairs.itertuples(index=False)}
 
 
-def pick_sources(espn_games: list[dict], nflverse_ended: set[str]) -> dict[str, str]:
-    """nfl game id -> 'nflverse' or 'espn' for every game that has kicked off (pure).
+def pick_sources(
+    live_games: list[dict],
+    nflverse_ended: set[str],
+    live_source: str = "espn",
+) -> dict[str, str]:
+    """nfl game id -> `'nflverse'` or `live_source` for every game that has kicked off (pure).
 
-    nflverse wins wherever it has the whole game; ESPN covers the rest.
+    nflverse wins wherever it has the whole game; the live feed covers the rest.
     """
     sources = {}
-    for game in espn_games:
+    for game in live_games:
         if game["game_id"] in nflverse_ended:
             sources[game["game_id"]] = "nflverse"
         elif game["state"] != "pre":
-            sources[game["game_id"]] = "espn"
+            sources[game["game_id"]] = live_source
     return sources
 
 
 def week_frame(
     week: int,
-    espn_games: list[dict],
+    live_games: list[dict],
     nflverse_week: pd.DataFrame,
-    espn_plays: dict[str, list[dict]],
+    live_plays: dict[str, Any],
     gsis_of_espn: dict[str, str],
+    *,
+    live_source: str = "espn",
+    cbs_index: cbs_pbp.CbsRosterIndex | None = None,
 ) -> tuple[pd.DataFrame, dict[str, str], list[tuple[str, str, str]]]:
-    """One week's plays from both feeds (pure): (frame, sources, games without a clock).
+    """One week's plays from both feeds (pure): `(frame, sources, games without a clock)`.
 
-    `espn_plays` maps ESPN event id -> its plays, for the games ESPN covers.
-    The third value lists every NFL game with no timed play in the frame, as
-    (nfl game id, home, away): games not yet started, and games ESPN calls in
-    progress before its feed has a play with a clock. Each gets a 0-minute
-    clock, so its starters keep their minutes and projection. Without one they
-    drop out of every row's projection and spread, and the whole win
-    probability history shifts until the first timed play arrives.
+    `live_plays` maps provider event id -> plays list (`espn`) or game bundle
+    dict (`cbs`), for the games covered by `live_source`. The third value lists
+    every NFL game with no timed play in the frame, as `(nfl game id, home, away)`:
+    games not yet started, and games called in progress before their feed has a
+    play with a clock. Each gets a 0-minute clock, so its starters keep their
+    minutes and projection.
     """
     ended = set(nflverse_week.loc[nflverse_week["desc"] == "END GAME", "game_id"])
-    sources = pick_sources(espn_games, ended)
+    sources = pick_sources(live_games, ended, live_source=live_source)
     parts = [nflverse_week[nflverse_week["game_id"].isin(ended)]]
-    espn_rows = []
-    for game in espn_games:
-        if sources.get(game["game_id"]) == "espn":
-            espn_rows += espn_pbp.espn_rows(espn_plays.get(game["event"], []), game, week, gsis_of_espn)
-    if espn_rows:
-        parts.append(pd.DataFrame(espn_rows))
+    live_rows = []
+    for game in live_games:
+        if sources.get(game["game_id"]) == live_source:
+            if live_source == "cbs":
+                if cbs_index is None:
+                    raise ValueError("cbs_index is required when live_source='cbs'")
+                live_rows += cbs_pbp.cbs_rows(live_plays.get(game["event"], {}), game, week, cbs_index)
+            else:
+                live_rows += espn_pbp.espn_rows(live_plays.get(game["event"], []), game, week, gsis_of_espn)
+    if live_rows:
+        parts.append(pd.DataFrame(live_rows))
     frame = pd.concat([p for p in parts if not p.empty], ignore_index=True) if any(
         not p.empty for p in parts) else nflverse_week.iloc[0:0]
     clocked = set(worm.game_clocks(frame)) if not frame.empty else set()
-    scheduled = [(g["game_id"], g["home"], g["away"]) for g in espn_games if g["game_id"] not in clocked]
+    scheduled = [(g["game_id"], g["home"], g["away"]) for g in live_games if g["game_id"] not in clocked]
     return frame, sources, scheduled
 
 
@@ -305,14 +327,17 @@ class LiveWorm:
     """State carried between passes of the loop: feeds that are slow to fetch,
     and what was last written, so each pass does only what changed."""
 
-    def __init__(self, supabase, league_id: int, dry_run: bool):
+    def __init__(self, supabase, league_id: int, dry_run: bool, feed_name: str = "cbs"):
         self.supabase = supabase
         self.league_id = league_id
         self.dry_run = dry_run
+        self.feed_name = feed_name
         self.season: int | None = None
         self.nflverse: pd.DataFrame | None = None
         self.nflverse_at: datetime | None = None
         self.gsis_of_espn: dict[str, str] = {}
+        self.cbs_index: cbs_pbp.CbsRosterIndex | None = None
+        self.cbs_schedule_cache: tuple[int, int, datetime, list[dict]] | None = None
         self.roster: pd.DataFrame | None = None
         self.written: dict[int, str] = {}
         self.feed = live_feed.LiveFeedWriter(supabase, dry_run)
@@ -321,25 +346,39 @@ class LiveWorm:
         if self.season == season:
             return
         self.season = season
-        self.roster = worm.load_roster(season)
-        self.gsis_of_espn = espn_gsis_map(season)
+        raw_roster = pd.read_parquet(io.BytesIO(worm._download(worm.ROSTER_URL.format(season=season))))
+        self.roster = raw_roster[["gsis_id", "full_name", "position", "team", "week"]].dropna(
+            subset=["gsis_id", "full_name"]
+        )
+        self.gsis_of_espn = espn_gsis_map(season, raw_roster=raw_roster)
+        self.cbs_index = cbs_pbp.CbsRosterIndex.from_roster(raw_roster)
+        self.cbs_schedule_cache = None
         self.nflverse, self.nflverse_at = None, None
 
-    def refresh_nflverse(self, now: datetime, espn_games: list[dict]) -> None:
+    def _fetch_cbs_week(self, season: int, week: int, now: datetime) -> list[dict]:
+        if self.cbs_schedule_cache is not None:
+            cached_season, cached_week, fetched_at, cached_games = self.cbs_schedule_cache
+            if (cached_season, cached_week) == (season, week) and now - fetched_at < CBS_SCHEDULE_REFRESH:
+                return [dict(g) for g in cached_games]
+        games = cbs_pbp.fetch_week_games(season, week)
+        self.cbs_schedule_cache = (season, week, now, [dict(g) for g in games])
+        return games
+
+    def refresh_nflverse(self, now: datetime, live_games: list[dict]) -> None:
         """Re-download nflverse play-by-play when a finished game might have landed."""
         stale = self.nflverse_at is None or now - self.nflverse_at >= NFLVERSE_REFRESH
         if self.nflverse is not None and not stale:
             return
         if self.nflverse is not None:
             have = set(self.nflverse.loc[self.nflverse["desc"] == "END GAME", "game_id"])
-            if all(g["game_id"] in have for g in espn_games if g["state"] == "post"):
+            if all(g["game_id"] in have for g in live_games if g["state"] == "post"):
                 self.nflverse_at = now  # nothing new could be there yet
                 return
         self.nflverse = worm.load_pbp(self.season)
         self.nflverse_at = now
 
     def run_pass(self, now: datetime) -> list[dict]:
-        """Build and write the live week's worms; returns the week's ESPN games."""
+        """Build and write the live week's worms; returns the week's NFL games."""
         games = games_for_week(self.supabase, self.league_id, None)
         if not games:
             print("No live fantasy week.")
@@ -348,19 +387,48 @@ class LiveWorm:
         self.load_season(season)
         # Once per season (retried each pass until it lands).
         live_feed.write_safely(self.feed.write_players, self.roster, self.gsis_of_espn, season)
-        espn_games = espn_pbp.fetch_week_games(season, week)
-        self.refresh_nflverse(now, espn_games)
-        nflverse_week = self.nflverse[self.nflverse["week"] == week]
 
-        ended = set(nflverse_week.loc[nflverse_week["desc"] == "END GAME", "game_id"])
-        espn_plays = {
-            g["event"]: espn_pbp.fetch_plays(g["event"])
-            for g in espn_games
-            if g["state"] != "pre" and g["game_id"] not in ended
-        }
-        frame, sources, scheduled = week_frame(week, espn_games, nflverse_week, espn_plays, self.gsis_of_espn)
+        if self.feed_name == "cbs":
+            live_games = self._fetch_cbs_week(season, week, now)
+            self.refresh_nflverse(now, live_games)
+            nflverse_week = self.nflverse[self.nflverse["week"] == week]
+            ended = set(nflverse_week.loc[nflverse_week["desc"] == "END GAME", "game_id"])
+            live_plays: dict[str, Any] = {}
+            for g in live_games:
+                if g["game_id"] in ended:
+                    g["state"] = "post"
+                    continue
+                near = bool(g.get("kickoff")) and _parse_time(g["kickoff"]) <= now + CBS_POLL_LEAD
+                if g["state"] != "pre" or near:
+                    bundle = cbs_pbp.fetch_game_bundle(g["event"], g.get("abbrev"))
+                    g["state"] = cbs_pbp.bundle_state(bundle, fallback=g["state"])
+                    if g["state"] != "pre":
+                        live_plays[g["event"]] = bundle
+            if self.cbs_schedule_cache is not None and self.cbs_schedule_cache[:2] == (season, week):
+                _, _, fetched_at, _ = self.cbs_schedule_cache
+                self.cbs_schedule_cache = (season, week, fetched_at, [dict(g) for g in live_games])
+        else:
+            live_games = espn_pbp.fetch_week_games(season, week)
+            self.refresh_nflverse(now, live_games)
+            nflverse_week = self.nflverse[self.nflverse["week"] == week]
+            ended = set(nflverse_week.loc[nflverse_week["desc"] == "END GAME", "game_id"])
+            live_plays = {
+                g["event"]: espn_pbp.fetch_plays(g["event"])
+                for g in live_games
+                if g["state"] != "pre" and g["game_id"] not in ended
+            }
+
+        frame, sources, scheduled = week_frame(
+            week,
+            live_games,
+            nflverse_week,
+            live_plays,
+            self.gsis_of_espn,
+            live_source=self.feed_name,
+            cbs_index=self.cbs_index,
+        )
         # The league-agnostic feed other apps score their own way (migration 066).
-        live_feed.write_safely(self.feed.write_week, frame, espn_games, season, week, sources, now.isoformat())
+        live_feed.write_safely(self.feed.write_week, frame, live_games, season, week, sources, now.isoformat())
 
         starters = worm.week_starters(self.supabase, self.league_id, season, week)
         projections = worm.week_projections(self.supabase, season, week)
@@ -371,9 +439,10 @@ class LiveWorm:
         built = worm.week_game_rows(games, starters, projections, gsis_of, frame, weekly_team,
                                     self.league_id, sources=sources, scheduled=scheduled, adjust=False)
 
-        feeds = {s: sum(1 for v in sources.values() if v == s) for s in ("nflverse", "espn")}
+        feeds = {s: sum(1 for v in sources.values() if v == s) for s in ("nflverse", self.feed_name)}
+        feed_label = "CBS" if self.feed_name == "cbs" else "ESPN"
         print(f"{now:%H:%M:%S} week {week}: {feeds['nflverse']} NFL games from nflverse, "
-              f"{feeds['espn']} from ESPN, {len(espn_games) - len(sources)} not started")
+              f"{feeds[self.feed_name]} from {feed_label}, {len(live_games) - len(sources)} not started")
         changed = []
         for game in games:
             rows = built[game["game_id"]]
@@ -392,7 +461,7 @@ class LiveWorm:
             changed.append(game["game_id"])
         if changed and not self.dry_run:
             revalidate(changed)
-        return espn_games
+        return live_games
 
 
 # --- Main --------------------------------------------------------------------
@@ -403,6 +472,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--once", action="store_true", help="One pass, then exit.")
     mode.add_argument("--loop", action="store_true", help="Pass every --interval seconds while games are on.")
+    parser.add_argument("--feed", choices=LIVE_FEEDS, default="cbs",
+                        help="Live play-by-play provider for games nflverse has not published yet (default: cbs).")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between passes (default 60).")
     parser.add_argument("--lineup-every", type=int, default=5,
                         help="Scrape Ottoneu's box scores every N passes (default 5).")
@@ -426,7 +497,7 @@ def main() -> None:
             sys.exit(1)
         return
     failing_since = (state or {}).get("failing_since")
-    live = LiveWorm(supabase, args.league_id, args.dry_run)
+    live = LiveWorm(supabase, args.league_id, args.dry_run, feed_name=args.feed)
     started = datetime.now(timezone.utc)
     lead = timedelta(minutes=args.lead)
     passes = 0

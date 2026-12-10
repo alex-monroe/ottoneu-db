@@ -110,9 +110,12 @@ export async function fetchLiveGame(
   return (await fetchLiveWeek(season, week)).get(gameId) ?? null;
 }
 
+/** Play-by-play row `source` values emitted while an NFL week is live. */
+export const LIVE_PLAY_SOURCES = ["espn", "cbs"] as const;
+
 /**
  * The worm's latest running total for each of a week's games, keyed by game
- * id, while the week is live (some play came from ESPN) — the scoreboard's
+ * id, while the week is live (some play came from CBS or ESPN) — the scoreboard's
  * headline scores (lib/live-score.ts). One row per game rather than every
  * play, since the scoreboard needs only the end of each worm. Empty for a
  * week rebuilt from nflverse, or when a read fails: Ottoneu's scores stand in.
@@ -125,16 +128,16 @@ export async function fetchLiveTotals(
   const totals = new Map<number, LiveTotals>();
   if (gameIds.length === 0) return totals;
   try {
-    const { data: espn, error } = await supabase
+    const { data: livePlays, error } = await supabase
       .from("matchup_score_plays")
       .select("game_id")
       .eq("league_id", LEAGUE_ID)
       .eq("season", season)
       .eq("week", week)
-      .eq("source", "espn")
+      .in("source", [...LIVE_PLAY_SOURCES])
       .limit(1);
     if (error) throw error;
-    if (!espn || espn.length === 0) return totals;
+    if (!livePlays || livePlays.length === 0) return totals;
 
     const latest = await Promise.all(
       gameIds.map((gameId) =>
@@ -167,7 +170,7 @@ export async function fetchLiveTotals(
 /**
  * One game's score history, oldest first — the data behind the score worm.
  * Whenever `matchup_score_plays` has the game that is every scoring play —
- * `live` while any row came from ESPN's feed (the week is in progress), `plays`
+ * `live` while any row came from CBS or ESPN (the week is in progress), `plays`
  * once the whole week is rebuilt from nflverse; otherwise the lineup scrapes
  * (`matchup_score_snapshots`). Empty when neither is stored or a read fails:
  * the worm is an extra, never a reason for the game page to error.
@@ -186,7 +189,11 @@ export async function fetchScoreSnapshots(gameId: number): Promise<ScoreHistory>
     );
     if (plays.length > 0) {
       return {
-        source: plays.some((row) => row.source === "espn") ? "live" : "plays",
+        source: plays.some((row) =>
+          LIVE_PLAY_SOURCES.includes(row.source as (typeof LIVE_PLAY_SOURCES)[number]),
+        )
+          ? "live"
+          : "plays",
         snapshots: plays.map((row) => ({
           scraped_at: String(row.play_at),
           home_points: Number(row.home_points),

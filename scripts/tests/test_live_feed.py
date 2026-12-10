@@ -143,6 +143,12 @@ class TestPlayRows:
         assert {r["source"] for r in rows} == {"espn"}
         assert rows[1]["play_at"].startswith("2026-11-23T18:02:00")
 
+        cbs_rows = play_rows(frame(
+            {"play_id": 1.0, "time_of_day": "2026-11-23T18:01:00Z", "qtr": 1,
+             "quarter_seconds_remaining": 880.0, "game_seconds_remaining": 3580.0},
+        ), 2026, {"2026_12_KC_BUF": "cbs"})["2026_12_KC_BUF"]
+        assert {r["source"] for r in cbs_rows} == {"cbs"}
+
     def test_games_without_a_source_are_skipped(self):
         rows = play_rows(frame({"play_id": 1.0, "time_of_day": "2026-11-23T18:01:00Z", "qtr": 1,
                                 "quarter_seconds_remaining": 880.0, "game_seconds_remaining": 3580.0}),
@@ -157,8 +163,8 @@ class TestGameRows:
     GAMES = [
         {"event": "1", "game_id": "2026_12_KC_BUF", "home": "BUF", "away": "KC",
          "kickoff": "2026-11-23T18:00Z", "state": "in"},
-        {"event": "2", "game_id": "2026_12_NE_MIA", "home": "MIA", "away": "NE",
-         "kickoff": "2026-11-23T21:25Z", "state": "pre"},
+        {"event": "2", "espn_event": None, "game_id": "2026_12_NE_MIA", "home": "MIA", "away": "NE",
+         "kickoff": "2026-11-23T21:25Z", "state": "in"},
         {"event": "3", "game_id": "2026_12_CAR_GB", "home": "GB", "away": "CAR",
          "kickoff": "2026-11-20T01:15Z", "state": "post"},
     ]
@@ -166,14 +172,17 @@ class TestGameRows:
     def test_clock_state_and_source(self):
         plays = {
             "2026_12_KC_BUF": [{"elapsed_seconds": 900.0, "play_at": "2026-11-23T18:40:00+00:00"}],
+            "2026_12_NE_MIA": [],
             "2026_12_CAR_GB": [{"elapsed_seconds": 3950.0, "play_at": "2026-11-20T04:30:00+00:00"}],
         }
         rows = {r["game_id"]: r for r in game_rows(
-            self.GAMES, 2026, 12, {"2026_12_KC_BUF": "espn", "2026_12_CAR_GB": "nflverse"},
+            self.GAMES, 2026, 12,
+            {"2026_12_KC_BUF": "espn", "2026_12_NE_MIA": "cbs", "2026_12_CAR_GB": "nflverse"},
             plays, {"2026_12_CAR_GB"}, "2026-11-23T18:41:00+00:00")}
-        live, later, done = rows["2026_12_KC_BUF"], rows["2026_12_NE_MIA"], rows["2026_12_CAR_GB"]
+        live, cbs_live, done = rows["2026_12_KC_BUF"], rows["2026_12_NE_MIA"], rows["2026_12_CAR_GB"]
         assert (live["elapsed_seconds"], live["length_seconds"], live["finished"]) == (900.0, 3600.0, False)
-        assert (later["elapsed_seconds"], later["source"], later["last_play_at"]) == (0.0, None, None)
+        assert (cbs_live["elapsed_seconds"], cbs_live["source"], cbs_live["last_play_at"]) == (0.0, "cbs", None)
+        assert cbs_live["espn_event"] is None
         # Overtime stretches the game's length; a finished game has played all of it.
         assert (done["elapsed_seconds"], done["length_seconds"], done["finished"]) == (3950.0, 3950.0, True)
         assert live["espn_event"] == "1" and live["state"] == "in"

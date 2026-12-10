@@ -233,6 +233,19 @@ class TestWeekReadiness:
         times = play_times(pbp).dt.strftime("%H:%M:%S").tolist()
         assert times == ["00:15:32", "01:17:06"]
 
+    def test_rebuilt_weeks_excludes_both_espn_and_cbs_rows(self, monkeypatch):
+        from scripts import rebuild_score_worm as worm
+
+        def fake_fetch_all(_sb, _table, _select, filters=None, **_kwargs):
+            if ("eq", "seq", 1) in filters:
+                return [{"week": 10}, {"week": 11}, {"week": 12}]
+            if ("in_", "source", worm.LIVE_PLAY_SOURCES) in filters:
+                return [{"week": 11}, {"week": 12}]
+            raise AssertionError(f"unexpected filters: {filters}")
+
+        monkeypatch.setattr(worm, "fetch_all_rows", fake_fetch_all)
+        assert worm.rebuilt_weeks(None, 309, 2026) == {10}
+
 
 T = pd.Timestamp
 

@@ -256,7 +256,7 @@ describe("win probability", () => {
     const live = COMEBACK.slice(0, -1);
     const chart = wormChart(live, "Alpha", "Beta", "live")!;
     expect(chart.win!.summary).toMatch(/^Pre-game: Alpha 60%\. Now: Beta 95%\. Win probability blends/);
-    expect(chart.summary).toMatch(/live from ESPN's play-by-play/);
+    expect(chart.summary).toMatch(/from live play-by-play/);
   });
 
   it("is offered only when every point has a win probability", () => {

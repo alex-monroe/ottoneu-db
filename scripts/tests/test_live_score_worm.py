@@ -53,6 +53,9 @@ class TestSources:
         assert pick_sources(games, {"2026_08_CAR_GB"}) == {
             "2026_08_CAR_GB": "nflverse", "2026_08_BAL_BUF": "espn", "2026_08_NE_MIA": "espn",
         }
+        assert pick_sources(games, {"2026_08_CAR_GB"}, live_source="cbs") == {
+            "2026_08_CAR_GB": "nflverse", "2026_08_BAL_BUF": "cbs", "2026_08_NE_MIA": "cbs",
+        }
 
     def test_week_frame_mixes_feeds_and_lists_games_to_come(self):
         nflverse = pd.DataFrame([nflverse_row("2026_08_CAR_GB", 1),
@@ -67,6 +70,47 @@ class TestSources:
         frame, sources, scheduled = week_frame(8, games, nflverse, plays, {})
         assert sorted(frame["game_id"].unique()) == ["2026_08_BAL_BUF", "2026_08_CAR_GB"]
         assert sources == {"2026_08_CAR_GB": "nflverse", "2026_08_BAL_BUF": "espn"}
+        assert scheduled == [("2026_08_KC_DEN", "DEN", "KC")]
+
+    def test_week_frame_cbs_uses_bundle_and_sets_cbs_source(self):
+        from scripts.cbs_pbp import CbsRosterIndex
+
+        nflverse = pd.DataFrame([nflverse_row("2026_08_CAR_GB", 1),
+                                 nflverse_row("2026_08_CAR_GB", 2, desc="END GAME")])
+        games = [
+            {**espn_game("2026_08_CAR_GB", "post"), "espn_event": None},
+            {**espn_game("2026_08_BAL_BUF", "in", event="50029353"), "espn_event": None},
+            {**espn_game("2026_08_KC_DEN", "pre"), "espn_event": None},
+        ]
+        index = CbsRosterIndex.from_roster(pd.DataFrame([
+            {"gsis_id": "00-JC", "full_name": "James Cook", "first_name": "James", "last_name": "Cook",
+             "football_name": "James", "position": "RB", "team": "BUF", "jersey_number": 4},
+        ]))
+        bundles = {
+            "50029353": {
+                "gameId": 50029353,
+                "gameStatus": "I",
+                "homeTeam": {"teamId": 1, "abbrev": "BUF"},
+                "awayTeam": {"teamId": 2, "abbrev": "BAL"},
+                "scoring": {
+                    "scoreboard": {"game_status": {"status": "INPROGRESS"}},
+                    "playerStats": [{"id": "1", "abbr": "BUF", "player": [
+                        {"id": "2975698", "first_name": "James", "last_name": "Cook", "position": "RB", "jersey": "4"},
+                    ]}],
+                    "plays": [{
+                        "id": "63", "quarter": "1", "time_remaining": "14:54",
+                        "real_clock": "2026-11-01T18:10:00Z", "team_in_possession": "1",
+                        "score_type": None, "description": "J.Cook rush for 4 yds.",
+                        "subplays": {"subplay": [{"type": "Rush", "order": "1", "rush": {
+                            "rusher": "2975698", "yards_on_play": "4", "team_in_possession": "1",
+                        }}]},
+                    }],
+                },
+            }
+        }
+        frame, sources, scheduled = week_frame(8, games, nflverse, bundles, {}, live_source="cbs", cbs_index=index)
+        assert sorted(frame["game_id"].unique()) == ["2026_08_BAL_BUF", "2026_08_CAR_GB"]
+        assert sources == {"2026_08_CAR_GB": "nflverse", "2026_08_BAL_BUF": "cbs"}
         assert scheduled == [("2026_08_KC_DEN", "DEN", "KC")]
 
     def test_game_kicked_off_without_plays_still_gets_a_clock(self):
@@ -280,3 +324,124 @@ class TestGamesInProgress:
         assert score["home_progress"] == 0.5 and score["away_progress"] == 0.0
         assert score["away_proj_remaining"] == 12.0
         assert kickoff["source"] is None
+
+
+class TestLiveWormCbs:
+    """End-to-end mocked passes of LiveWorm using feed_name='cbs'."""
+
+    def test_caches_scoreboard_promotes_state_and_skips_nflverse_finished_games(self, monkeypatch):
+        import io
+        from scripts import cbs_pbp, live_score_worm as lsw, rebuild_score_worm as worm
+
+        roster = pd.DataFrame([
+            {"gsis_id": "00-JC", "full_name": "James Cook", "first_name": "James", "last_name": "Cook",
+             "football_name": "James", "position": "RB", "team": "BUF", "jersey_number": 4,
+             "espn_id": 4379399.0, "week": 8},
+        ])
+        buf = io.BytesIO()
+        roster.to_parquet(buf, index=False)
+        roster_bytes = buf.getvalue()
+
+        monkeypatch.setattr(worm, "_download", lambda _url: roster_bytes)
+        monkeypatch.setattr(worm, "load_pbp", lambda _season: pd.DataFrame([
+            nflverse_row("2026_08_CAR_GB", 1),
+            nflverse_row("2026_08_CAR_GB", 2, desc="END GAME"),
+        ]))
+        monkeypatch.setattr(lsw, "games_for_week", lambda *_a: [{"game_id": 7, "season": 2026, "week": 8}])
+        monkeypatch.setattr(worm, "week_starters", lambda *_a: [
+            {"game_id": 7, "side": "home", "ottoneu_id": 1, "player_id": "p1",
+             "player_name": "James Cook", "nfl_team": "BUF", "position": "RB",
+             "points": 0.0, "game_state": "in_progress"},
+        ])
+        monkeypatch.setattr(worm, "week_projections", lambda *_a: {"p1": 14.0})
+
+        scoreboard_calls = 0
+        bundle_calls = []
+        pass_bundles = [
+            {
+                "gameId": 50029353, "gameStatus": "I",
+                "homeTeam": {"teamId": 1, "abbrev": "BUF"}, "awayTeam": {"teamId": 2, "abbrev": "BAL"},
+                "scoring": {
+                    "scoreboard": {"game_status": {"status": "INPROGRESS"}},
+                    "playerStats": [{"id": "1", "abbr": "BUF", "player": [
+                        {"id": "2975698", "first_name": "James", "last_name": "Cook", "position": "RB", "jersey": "4"},
+                    ]}],
+                    "plays": [{
+                        "id": "63", "quarter": "1", "time_remaining": "14:54",
+                        "real_clock": "2026-11-01T18:10:00Z", "team_in_possession": "1",
+                        "score_type": None, "description": "J.Cook rush for 10 yds.",
+                        "subplays": {"subplay": [{"type": "Rush", "order": "1", "rush": {
+                            "rusher": "2975698", "yards_on_play": "10", "team_in_possession": "1",
+                        }}]},
+                    }],
+                },
+            },
+            {
+                "gameId": 50029353, "gameStatus": "F",
+                "homeTeam": {"teamId": 1, "abbrev": "BUF"}, "awayTeam": {"teamId": 2, "abbrev": "BAL"},
+                "scoring": {
+                    "scoreboard": {"game_status": {"status": "FINAL"}},
+                    "playerStats": [{"id": "1", "abbr": "BUF", "player": [
+                        {"id": "2975698", "first_name": "James", "last_name": "Cook", "position": "RB", "jersey": "4"},
+                    ]}],
+                    "plays": [{
+                        "id": "63", "quarter": "1", "time_remaining": "14:54",
+                        "real_clock": "2026-11-01T18:10:00Z", "team_in_possession": "1",
+                        "score_type": None, "description": "J.Cook rush for 10 yds.",
+                        "subplays": {"subplay": [{"type": "Rush", "order": "1", "rush": {
+                            "rusher": "2975698", "yards_on_play": "10", "team_in_possession": "1",
+                        }}]},
+                    }],
+                },
+            },
+        ]
+
+        def fake_fetch_week_games(_season, _week):
+            nonlocal scoreboard_calls
+            scoreboard_calls += 1
+            return [
+                {"event": "50029300", "espn_event": None, "abbrev": "NFL_20261029_CAR@GB",
+                 "game_id": "2026_08_CAR_GB", "home": "GB", "away": "CAR", "teams": {"3": "GB", "4": "CAR"},
+                 "kickoff": "2026-10-30T00:15:00Z", "state": "post"},
+                {"event": "50029353", "espn_event": None, "abbrev": "NFL_20261101_BAL@BUF",
+                 "game_id": "2026_08_BAL_BUF", "home": "BUF", "away": "BAL", "teams": {"1": "BUF", "2": "BAL"},
+                 "kickoff": "2026-11-01T18:00:00Z", "state": "pre"},
+            ]
+
+        def fake_fetch_bundle(event, abbrev=None):
+            bundle_calls.append(event)
+            return pass_bundles[len(bundle_calls) - 1]
+
+        monkeypatch.setattr(cbs_pbp, "fetch_week_games", fake_fetch_week_games)
+        monkeypatch.setattr(cbs_pbp, "fetch_game_bundle", fake_fetch_bundle)
+
+        written_worm = []
+        written_feed_games = []
+        monkeypatch.setattr(worm, "replace_game", lambda _sb, _lid, gid, rows: written_worm.append((gid, rows)))
+
+        lw = lsw.LiveWorm(None, 309, dry_run=False, feed_name="cbs")
+        monkeypatch.setattr(lw.feed, "write_players", lambda *_a: None)
+
+        def capture_write_week(frame, live_games, _s, _w, sources, now_iso):
+            from scripts.live_feed import game_rows
+            written_feed_games.append(game_rows(live_games, 2026, 8, sources, {}, set(), now_iso))
+
+        monkeypatch.setattr(lw.feed, "write_week", capture_write_week)
+
+        # Pass 1: near kickoff -> promotes BAL@BUF from 'pre' to 'in', skips CAR@GB (nflverse ended)
+        games1 = lw.run_pass(NOW - timedelta(minutes=28))  # 18:02 UTC (2 min after kickoff)
+        assert scoreboard_calls == 1
+        assert bundle_calls == ["50029353"]
+        assert {g["game_id"]: g["state"] for g in games1} == {"2026_08_CAR_GB": "post", "2026_08_BAL_BUF": "in"}
+        assert any(r["source"] == "cbs" and r["home_points"] == 1.0 for r in written_worm[0][1])
+        feed_buf = next(r for r in written_feed_games[0] if r["game_id"] == "2026_08_BAL_BUF")
+        assert feed_buf["espn_event"] is None and feed_buf["source"] == "cbs"
+
+        # Pass 2 (within CBS_SCHEDULE_REFRESH): reuses cached scoreboard, promotes BAL@BUF -> 'post'
+        games2 = lw.run_pass(NOW - timedelta(minutes=27))
+        assert scoreboard_calls == 1
+        assert bundle_calls == ["50029353", "50029353"]
+        assert next(g for g in games2 if g["game_id"] == "2026_08_BAL_BUF")["state"] == "post"
+        assert lw.cbs_schedule_cache is not None
+        assert next(g for g in lw.cbs_schedule_cache[3] if g["game_id"] == "2026_08_BAL_BUF")["state"] == "post"
+

@@ -412,7 +412,7 @@ scrape-lineups *args:
 rebuild-score-worm *args:
     {{python}} scripts/rebuild_score_worm.py {{args}}
 
-# Keep the live week's score worms current from ESPN + nflverse play-by-play.
+# Keep the live week's score worms current from CBS Sports (`--feed espn` also supported) + nflverse play-by-play.
 # e.g. just live-score-worm --once --dry-run ; just live-score-worm --loop
 live-score-worm *args:
     {{python}} scripts/live_score_worm.py {{args}}
