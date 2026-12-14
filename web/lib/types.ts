@@ -534,3 +534,122 @@ export interface KeeperRead {
   season: number;
   asOfWeek: number;
 }
+
+// ─── NFL Teams section (/nfl-teams) ─────────────────────────────────────────
+
+/** One team-game of offensive volume + EPA (nfl_team_weekly_volume). EPA fields
+ *  are sums so any span of weeks re-aggregates exactly; they are 0 for rows
+ *  ingested before migration 069. */
+export interface NflTeamWeekRow {
+  team: string;
+  week: number;
+  opponent_team: string | null;
+  plays: number;
+  pass_attempts: number;
+  rush_attempts: number;
+  neutral_pass_attempts: number;
+  neutral_rush_attempts: number;
+  epa_plays: number;
+  epa_total: number;
+  success_plays: number;
+  pass_epa_plays: number;
+  pass_epa_total: number;
+  rush_epa_plays: number;
+  rush_epa_total: number;
+}
+
+/** A team's season to date, offense and defense, with league ranks (1 = best). */
+export interface NflTeamSummary {
+  team: string;
+  games: number;
+  playsPerGame: number;
+  /** Neutral-script pass rate: pass / (pass + rush) when 20–80% WP, within 7, outside the last 2 min of a half. */
+  neutralPassRate: number | null;
+  offEpa: number | null;
+  offPassEpa: number | null;
+  offRushEpa: number | null;
+  offSuccess: number | null;
+  defEpa: number | null;
+  defPassEpa: number | null;
+  defRushEpa: number | null;
+  defSuccess: number | null;
+  ranks: {
+    offEpa: number | null;
+    offPassEpa: number | null;
+    offRushEpa: number | null;
+    defEpa: number | null;
+    defPassEpa: number | null;
+    defRushEpa: number | null;
+    playsPerGame: number | null;
+    neutralPassRate: number | null;
+  };
+}
+
+/** One NFL game (nfl_games). spread_line > 0 means the home team is favored. */
+export interface NflGame {
+  game_id: string;
+  season: number;
+  week: number;
+  game_type: string;
+  gameday: string | null;
+  gametime: string | null;
+  away_team: string;
+  home_team: string;
+  away_score: number | null;
+  home_score: number | null;
+  spread_line: number | null;
+  total_line: number | null;
+}
+
+/** A game seen from one team's side. */
+export interface NflTeamGame {
+  gameId: string;
+  week: number;
+  gameday: string | null;
+  gametime: string | null;
+  opponent: string;
+  home: boolean;
+  /** Points for/against once played; null before. */
+  pointsFor: number | null;
+  pointsAgainst: number | null;
+  /** This team's spread: negative = favored (sportsbook convention). */
+  spread: number | null;
+  total: number | null;
+  /** (total − spread) / 2 from this team's side. */
+  impliedTotal: number | null;
+}
+
+/** One player-game of receiving usage (nfl_weekly_stats), the input to target share. */
+export interface ReceivingGameRow {
+  playerId: string;
+  ottoneuId: number | null;
+  name: string;
+  position: string;
+  week: number;
+  targets: number;
+  airYards: number;
+}
+
+/** A receiver's rolling usage point for one game he played. */
+export interface TargetSharePoint {
+  week: number;
+  targets: number;
+  teamTargets: number;
+  /** Single-game target share. */
+  share: number | null;
+  /** Rolling 3-games-played target share: Σtargets / Σteam targets. Null until 3 games. */
+  share3: number | null;
+  /** Rolling 3-game air-yards share. */
+  airShare3: number | null;
+  /** Rolling 3-game WOPR = 1.5 × share3 + 0.7 × airShare3. */
+  wopr3: number | null;
+}
+
+export interface TargetShareSeries {
+  playerId: string;
+  ottoneuId: number | null;
+  name: string;
+  position: string;
+  seasonTargets: number;
+  points: TargetSharePoint[];
+}

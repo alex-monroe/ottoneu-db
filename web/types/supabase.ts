@@ -994,6 +994,69 @@ export type Database = {
           },
         ]
       }
+      nfl_games: {
+        Row: {
+          away_score: number | null
+          away_team: string
+          created_at: string
+          game_id: string
+          game_type: string
+          gameday: string | null
+          gametime: string | null
+          home_score: number | null
+          home_team: string
+          id: string
+          roof: string | null
+          season: number
+          spread_line: number | null
+          stadium: string | null
+          total_line: number | null
+          updated_at: string
+          week: number
+          weekday: string | null
+        }
+        Insert: {
+          away_score?: number | null
+          away_team: string
+          created_at?: string
+          game_id: string
+          game_type: string
+          gameday?: string | null
+          gametime?: string | null
+          home_score?: number | null
+          home_team: string
+          id?: string
+          roof?: string | null
+          season: number
+          spread_line?: number | null
+          stadium?: string | null
+          total_line?: number | null
+          updated_at?: string
+          week: number
+          weekday?: string | null
+        }
+        Update: {
+          away_score?: number | null
+          away_team?: string
+          created_at?: string
+          game_id?: string
+          game_type?: string
+          gameday?: string | null
+          gametime?: string | null
+          home_score?: number | null
+          home_team?: string
+          id?: string
+          roof?: string | null
+          season?: number
+          spread_line?: number | null
+          stadium?: string | null
+          total_line?: number | null
+          updated_at?: string
+          week?: number
+          weekday?: string | null
+        }
+        Relationships: []
+      }
       nfl_live_games: {
         Row: {
           away_team: string
@@ -1467,6 +1530,8 @@ export type Database = {
         Row: {
           created_at: string
           dropbacks: number
+          epa_plays: number
+          epa_total: number
           games: number
           id: string
           neutral_dropbacks: number
@@ -1474,19 +1539,26 @@ export type Database = {
           neutral_plays: number
           neutral_rush_attempts: number
           pass_attempts: number
+          pass_epa_plays: number
+          pass_epa_total: number
           passing_yards: number
           plays: number
           rush_attempts: number
+          rush_epa_plays: number
+          rush_epa_total: number
           rushing_yards: number
           sacks: number
           season: number
           season_type: string
+          success_plays: number
           team: string
           updated_at: string
         }
         Insert: {
           created_at?: string
           dropbacks?: number
+          epa_plays?: number
+          epa_total?: number
           games?: number
           id?: string
           neutral_dropbacks?: number
@@ -1494,19 +1566,26 @@ export type Database = {
           neutral_plays?: number
           neutral_rush_attempts?: number
           pass_attempts?: number
+          pass_epa_plays?: number
+          pass_epa_total?: number
           passing_yards?: number
           plays?: number
           rush_attempts?: number
+          rush_epa_plays?: number
+          rush_epa_total?: number
           rushing_yards?: number
           sacks?: number
           season: number
           season_type?: string
+          success_plays?: number
           team: string
           updated_at?: string
         }
         Update: {
           created_at?: string
           dropbacks?: number
+          epa_plays?: number
+          epa_total?: number
           games?: number
           id?: string
           neutral_dropbacks?: number
@@ -1514,13 +1593,18 @@ export type Database = {
           neutral_plays?: number
           neutral_rush_attempts?: number
           pass_attempts?: number
+          pass_epa_plays?: number
+          pass_epa_total?: number
           passing_yards?: number
           plays?: number
           rush_attempts?: number
+          rush_epa_plays?: number
+          rush_epa_total?: number
           rushing_yards?: number
           sacks?: number
           season?: number
           season_type?: string
+          success_plays?: number
           team?: string
           updated_at?: string
         }
@@ -1530,6 +1614,8 @@ export type Database = {
         Row: {
           created_at: string
           dropbacks: number
+          epa_plays: number
+          epa_total: number
           game_date: string | null
           game_id: string | null
           id: string
@@ -1539,13 +1625,18 @@ export type Database = {
           neutral_rush_attempts: number
           opponent_team: string | null
           pass_attempts: number
+          pass_epa_plays: number
+          pass_epa_total: number
           passing_yards: number
           plays: number
           rush_attempts: number
+          rush_epa_plays: number
+          rush_epa_total: number
           rushing_yards: number
           sacks: number
           season: number
           season_type: string
+          success_plays: number
           team: string
           updated_at: string
           week: number
@@ -1553,6 +1644,8 @@ export type Database = {
         Insert: {
           created_at?: string
           dropbacks?: number
+          epa_plays?: number
+          epa_total?: number
           game_date?: string | null
           game_id?: string | null
           id?: string
@@ -1562,13 +1655,18 @@ export type Database = {
           neutral_rush_attempts?: number
           opponent_team?: string | null
           pass_attempts?: number
+          pass_epa_plays?: number
+          pass_epa_total?: number
           passing_yards?: number
           plays?: number
           rush_attempts?: number
+          rush_epa_plays?: number
+          rush_epa_total?: number
           rushing_yards?: number
           sacks?: number
           season: number
           season_type?: string
+          success_plays?: number
           team: string
           updated_at?: string
           week: number
@@ -1576,6 +1674,8 @@ export type Database = {
         Update: {
           created_at?: string
           dropbacks?: number
+          epa_plays?: number
+          epa_total?: number
           game_date?: string | null
           game_id?: string | null
           id?: string
@@ -1585,13 +1685,18 @@ export type Database = {
           neutral_rush_attempts?: number
           opponent_team?: string | null
           pass_attempts?: number
+          pass_epa_plays?: number
+          pass_epa_total?: number
           passing_yards?: number
           plays?: number
           rush_attempts?: number
+          rush_epa_plays?: number
+          rush_epa_total?: number
           rushing_yards?: number
           sacks?: number
           season?: number
           season_type?: string
+          success_plays?: number
           team?: string
           updated_at?: string
           week?: number

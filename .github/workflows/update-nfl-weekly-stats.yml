@@ -107,6 +107,16 @@ jobs:
           fi
           python scripts/backfill_nfl_team_volume.py $ARGS
 
+      - name: Refresh nfl_games (schedule, scores, lines)
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS="--seasons ${{ steps.season.outputs.seasons }}"
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          python scripts/backfill_nfl_games.py $ARGS
+
       # Runs after the stats refreshes so players they just created get a
       # gsis_id and an nflverse_birth_date (ages for the stat_* models).
       - name: Refresh players.gsis_id and nflverse_birth_date

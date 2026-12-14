@@ -18,6 +18,7 @@ import {
   Mic,
   ListOrdered,
   CircleCheck,
+  Flag,
   type LucideIcon,
 } from "lucide-react";
 import { getSeasonContextNow } from "@/lib/season";
@@ -65,6 +66,7 @@ const HUB_META: Record<string, { description: string; icon: LucideIcon }> = {
   "/arb-progress": { description: "League-wide arbitration completion and allocations.", icon: Activity },
   "/arb-planner-public": { description: "Read-only view of saved arbitration plans.", icon: Eye },
   "/players": { description: "Search every player, or view the salary-vs-production chart.", icon: Users },
+  "/nfl-teams": { description: "Every NFL team's offense and defense by EPA, upcoming lines, and who's getting the targets.", icon: Flag },
   "/projections": { description: "Season-long projected PPG for every player, rookies included.", icon: LineChart },
   "/weekly": { description: "Per-game forecasts for one NFL week.", icon: LineChart },
   "/free-agents": { description: "Who's on the wire, ranked by value, flagged where they beat your starters.", icon: UserPlus },
