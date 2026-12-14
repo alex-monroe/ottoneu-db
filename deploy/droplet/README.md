@@ -13,8 +13,9 @@ workflows have no schedule now and are kept for manual runs.
 minutes or a game that may still be on (kicked off in the last 4½ hours), and
 no other loop is running (no heartbeat in `live_worm_state` in the last 3
 minutes). The schedule is cached in `.cache/live_worm_games.csv` and
-refreshed every 6 hours, so idle runs never call the live feed (CBS Sports by
-default, or ESPN with `--feed espn`). A loop runs until no game is on or about to start, or for 340
+refreshed every 6 hours, so idle runs never call the live feed (Realtime Sports
+API by default, which needs `REALTIME_SPORTS_API_KEY` in `.env`; ESPN and CBS
+both block the droplet's IP). A loop runs until no game is on or about to start, or for 340
 minutes; the timer starts the next one. It exits non-zero after 10 failed passes
 or 3 failed box-score scrapes in a row, so its health check alerts, and pushes
 `next_kickoff` out so `--if-due` waits 20 minutes before trying again rather
@@ -68,7 +69,8 @@ sudo systemctl enable --now ottoneu-live-worm.timer ottoneu-post-auctions.timer 
 Node 22 comes from NodeSource's apt repo. Secrets, all mode 600 and gitignored:
 
 - `~/ottoneu-db/.env`: `SUPABASE_URL`, `SUPABASE_KEY` (the secret key),
-  `REVALIDATE_SECRET`, `HC_PING_KEY`, and optionally `OTTONEU_COOKIE`.
+  `REVALIDATE_SECRET`, `HC_PING_KEY`, `REALTIME_SPORTS_API_KEY` (the live
+  worm's play-by-play feed), and optionally `OTTONEU_COOKIE`.
 - `~/ottoneu-db/web/.env.local`: `NEXT_PUBLIC_SUPABASE_URL`,
   `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SECRET_KEY` (both the secret
   key, as in the workflow), and `DISCORD_TOKEN`.

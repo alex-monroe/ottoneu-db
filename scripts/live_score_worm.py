@@ -11,9 +11,11 @@ probability and cone, from a mix of two play-by-play feeds, chosen per NFL game:
 
 - **nflverse**, the source of truth, for every NFL game it has published (one
   with an END GAME row). nflverse publishes a game within a day of its end.
-- **CBS Sports** (scripts/cbs_pbp.py, default) or **ESPN** (scripts/espn_pbp.py,
-  with `--feed espn`) for every other game that has kicked off, within a minute
-  of each play.
+- **Realtime Sports API** (scripts/rts_pbp.py, default: ESPN's plays, served
+  from servers ESPN doesn't block), **CBS Sports** (scripts/cbs_pbp.py, `--feed
+  cbs`) or **ESPN** itself (scripts/espn_pbp.py, `--feed espn`) for every other
+  game that has kicked off, within a minute of each play. ESPN and CBS both
+  block the droplet's IP (Dec 2026).
 
 NFL games not yet started still count: their starters bring 60 minutes and their
 whole projection, so progress and win probability reflect the games to come.
@@ -59,13 +61,18 @@ import requests
 
 from scripts import cbs_pbp
 from scripts import espn_pbp
+from scripts import rts_pbp
 from scripts import live_feed
 from scripts import rebuild_score_worm as worm
 from scripts.config import LEAGUE_ID, get_supabase_client
 from scripts.scrape_lineups import games_for_week, scrape_week
 
 STATE_TABLE = "live_worm_state"
-LIVE_FEEDS = ("cbs", "espn")
+LIVE_FEEDS = ("rts", "cbs", "espn")
+# Each feed's `source` label on the rows it builds. Realtime Sports API serves
+# ESPN's plays with ESPN's ids (scripts/rts_pbp.py), so its rows are 'espn'.
+FEED_SOURCE = {"rts": "espn", "cbs": "cbs", "espn": "espn"}
+FEED_LABEL = {"rts": "Realtime Sports API", "cbs": "CBS", "espn": "ESPN"}
 NFLVERSE_REFRESH = timedelta(minutes=30)
 CBS_SCHEDULE_REFRESH = timedelta(minutes=10)
 CBS_POLL_LEAD = timedelta(minutes=5)
@@ -327,11 +334,15 @@ class LiveWorm:
     """State carried between passes of the loop: feeds that are slow to fetch,
     and what was last written, so each pass does only what changed."""
 
-    def __init__(self, supabase, league_id: int, dry_run: bool, feed_name: str = "cbs"):
+    def __init__(self, supabase, league_id: int, dry_run: bool, feed_name: str = "rts"):
         self.supabase = supabase
         self.league_id = league_id
         self.dry_run = dry_run
         self.feed_name = feed_name
+        self.source = FEED_SOURCE[feed_name]
+        # A finished game's plays, kept until nflverse publishes it, so it is
+        # not fetched again every pass (each fetch is a metered API call).
+        self.final_plays: dict[str, list[dict]] = {}
         self.season: int | None = None
         self.nflverse: pd.DataFrame | None = None
         self.nflverse_at: datetime | None = None
@@ -408,15 +419,19 @@ class LiveWorm:
                 _, _, fetched_at, _ = self.cbs_schedule_cache
                 self.cbs_schedule_cache = (season, week, fetched_at, [dict(g) for g in live_games])
         else:
-            live_games = espn_pbp.fetch_week_games(season, week)
+            feed = rts_pbp if self.feed_name == "rts" else espn_pbp
+            live_games = feed.fetch_week_games(season, week)
             self.refresh_nflverse(now, live_games)
             nflverse_week = self.nflverse[self.nflverse["week"] == week]
             ended = set(nflverse_week.loc[nflverse_week["desc"] == "END GAME", "game_id"])
-            live_plays = {
-                g["event"]: espn_pbp.fetch_plays(g["event"])
-                for g in live_games
-                if g["state"] != "pre" and g["game_id"] not in ended
-            }
+            live_plays = {}
+            for g in live_games:
+                if g["state"] == "pre" or g["game_id"] in ended:
+                    continue
+                plays = self.final_plays.get(g["event"]) or feed.fetch_plays(g["event"])
+                if g["state"] == "post":
+                    self.final_plays[g["event"]] = plays
+                live_plays[g["event"]] = plays
 
         frame, sources, scheduled = week_frame(
             week,
@@ -424,7 +439,7 @@ class LiveWorm:
             nflverse_week,
             live_plays,
             self.gsis_of_espn,
-            live_source=self.feed_name,
+            live_source=self.source,
             cbs_index=self.cbs_index,
         )
         # The league-agnostic feed other apps score their own way (migration 066).
@@ -439,10 +454,10 @@ class LiveWorm:
         built = worm.week_game_rows(games, starters, projections, gsis_of, frame, weekly_team,
                                     self.league_id, sources=sources, scheduled=scheduled, adjust=False)
 
-        feeds = {s: sum(1 for v in sources.values() if v == s) for s in ("nflverse", self.feed_name)}
-        feed_label = "CBS" if self.feed_name == "cbs" else "ESPN"
+        feeds = {s: sum(1 for v in sources.values() if v == s) for s in ("nflverse", self.source)}
         print(f"{now:%H:%M:%S} week {week}: {feeds['nflverse']} NFL games from nflverse, "
-              f"{feeds[self.feed_name]} from {feed_label}, {len(live_games) - len(sources)} not started")
+              f"{feeds[self.source]} from {FEED_LABEL[self.feed_name]}, "
+              f"{len(live_games) - len(sources)} not started")
         changed = []
         for game in games:
             rows = built[game["game_id"]]
@@ -472,8 +487,9 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--once", action="store_true", help="One pass, then exit.")
     mode.add_argument("--loop", action="store_true", help="Pass every --interval seconds while games are on.")
-    parser.add_argument("--feed", choices=LIVE_FEEDS, default="cbs",
-                        help="Live play-by-play provider for games nflverse has not published yet (default: cbs).")
+    parser.add_argument("--feed", choices=LIVE_FEEDS, default="rts",
+                        help="Live play-by-play provider for games nflverse has not published yet "
+                             "(default: rts, Realtime Sports API; needs REALTIME_SPORTS_API_KEY).")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between passes (default 60).")
     parser.add_argument("--lineup-every", type=int, default=5,
                         help="Scrape Ottoneu's box scores every N passes (default 5).")
