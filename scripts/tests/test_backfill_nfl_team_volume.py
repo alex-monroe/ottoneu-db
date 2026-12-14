@@ -120,6 +120,57 @@ def test_aggregate_pbp_team_volume():
     assert s["dropbacks"] == w["dropbacks"]
 
 
+def test_aggregate_pbp_team_epa():
+    """EPA sums split dropbacks (incl. sacks, scrambles) from designed rushes."""
+    base = {
+        "season": 2024, "week": 1, "season_type": "REG",
+        "game_id": "2024_01_BAL_KC", "posteam": "KC", "defteam": "BAL",
+        "two_point_attempt": 0, "passing_yards": 0, "rushing_yards": 0,
+        "wp": 0.5, "score_differential": 0, "half_seconds_remaining": 1500,
+    }
+    plays = [
+        # completed pass, +1.5
+        {"pass_attempt": 1, "rush_attempt": 0, "sack": 0, "qb_dropback": 1, "epa": 1.5},
+        # sack, -2.0 (a dropback)
+        {"pass_attempt": 1, "rush_attempt": 0, "sack": 1, "qb_dropback": 1, "epa": -2.0},
+        # scramble: a rush attempt that was a dropback, +0.5
+        {"pass_attempt": 0, "rush_attempt": 1, "sack": 0, "qb_dropback": 1, "epa": 0.5},
+        # designed run, -0.25
+        {"pass_attempt": 0, "rush_attempt": 1, "sack": 0, "qb_dropback": 0, "epa": -0.25},
+        # designed run with no epa: counted as a play, left out of EPA
+        {"pass_attempt": 0, "rush_attempt": 1, "sack": 0, "qb_dropback": 0, "epa": None},
+        # two-point try with epa: not a scrimmage play, left out
+        {"pass_attempt": 1, "rush_attempt": 0, "sack": 0, "qb_dropback": 1,
+         "two_point_attempt": 1, "epa": 3.0},
+    ]
+    pbp = pd.DataFrame([{**base, **p} for p in plays])
+
+    weekly, season = aggregate_pbp_team_volume(pbp)
+    w = weekly[0]
+    assert w["plays"] == 5
+    assert w["epa_plays"] == 4
+    assert w["epa_total"] == pytest.approx(-0.25)
+    assert w["success_plays"] == 2
+    assert w["pass_epa_plays"] == 3
+    assert w["pass_epa_total"] == pytest.approx(0.0)
+    assert w["rush_epa_plays"] == 1
+    assert w["rush_epa_total"] == pytest.approx(-0.25)
+    assert season[0]["epa_total"] == pytest.approx(w["epa_total"])
+
+
+def test_aggregate_pbp_without_epa_column_zeroes_epa():
+    pbp = pd.DataFrame([{
+        "season": 2024, "week": 1, "season_type": "REG",
+        "game_id": "g", "posteam": "KC", "defteam": "BAL",
+        "pass_attempt": 1, "rush_attempt": 0, "sack": 0, "qb_dropback": 1,
+        "two_point_attempt": 0, "passing_yards": 5, "rushing_yards": 0,
+        "wp": 0.5, "score_differential": 0, "half_seconds_remaining": 1500,
+    }])
+    weekly, _ = aggregate_pbp_team_volume(pbp)
+    assert weekly[0]["epa_plays"] == 0
+    assert weekly[0]["epa_total"] == 0.0
+
+
 def test_upsert_on_conflict_parameters():
     from unittest.mock import MagicMock
     from scripts.backfill_nfl_team_volume import (

@@ -346,6 +346,10 @@ backfill-players-gsis-id *args:
 backfill-nfl-team-volume *args:
     {{python}} scripts/backfill_nfl_team_volume.py {{args}}
 
+# Backfill the NFL schedule, scores and lines into nfl_games  (e.g. just backfill-nfl-games ; --seasons 2025 2026 ; --dry-run)
+backfill-nfl-games *args:
+    {{python}} scripts/backfill_nfl_games.py {{args}}
+
 # Backfill draft capital  (e.g. just backfill-draft-capital --since 2010 ; --dry-run supported)
 backfill-draft-capital *args:
     {{python}} scripts/backfill_draft_capital.py {{args}}

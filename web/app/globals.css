@@ -53,6 +53,15 @@
      Blue/orange stay apart under every common color-vision deficiency. */
   --worm-left: #2563eb;     /* blue-600 */
   --worm-right: #ea580c;    /* orange-600 */
+  /* Categorical series for multi-line charts (components/TargetShareChart.tsx),
+     in fixed order — a series keeps its slot, never its rank. Validated
+     adjacent-pair colorblind-safe palette; pair with direct labels or a legend. */
+  --series-1: #257de0;      /* blue */
+  --series-2: #f47230;      /* orange */
+  --series-3: #00b894;      /* aqua */
+  --series-4: #f2a600;      /* yellow */
+  --series-5: #ee7fac;      /* magenta */
+  --series-6: #008a17;      /* green */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -82,6 +91,12 @@
     --phase-soft: #2e1065;
     --worm-left: #3b82f6;   /* blue-500 — blue-400 is too light beside orange */
     --worm-right: #ea580c;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
   }
 }
 

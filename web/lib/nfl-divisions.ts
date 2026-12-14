@@ -107,3 +107,29 @@ export const DIVISIONS: readonly DivisionEntry[] = [
 export const TEAM_NAME_BY_CODE: Record<string, string> = Object.fromEntries(
   DIVISIONS.flatMap((d) => d.teams.map((t) => [t.code, t.name])),
 );
+
+/** Team location, for full names ("Los Angeles" + "Rams"). */
+export const TEAM_LOCATION_BY_CODE: Record<string, string> = {
+  ARI: "Arizona", ATL: "Atlanta", BAL: "Baltimore", BUF: "Buffalo",
+  CAR: "Carolina", CHI: "Chicago", CIN: "Cincinnati", CLE: "Cleveland",
+  DAL: "Dallas", DEN: "Denver", DET: "Detroit", GB: "Green Bay",
+  HOU: "Houston", IND: "Indianapolis", JAX: "Jacksonville", KC: "Kansas City",
+  LA: "Los Angeles", LAC: "Los Angeles", LV: "Las Vegas", MIA: "Miami",
+  MIN: "Minnesota", NE: "New England", NO: "New Orleans", NYG: "New York",
+  NYJ: "New York", PHI: "Philadelphia", PIT: "Pittsburgh", SEA: "Seattle",
+  SF: "San Francisco", TB: "Tampa Bay", TEN: "Tennessee", WAS: "Washington",
+};
+
+/** "Los Angeles Rams"; falls back to the code for an unknown team. */
+export function teamFullName(code: string): string {
+  const name = TEAM_NAME_BY_CODE[code];
+  if (!name) return code;
+  const loc = TEAM_LOCATION_BY_CODE[code];
+  return loc ? `${loc} ${name}` : name;
+}
+
+/** The division a team plays in, e.g. "NFC North". */
+export function teamDivision(code: string): string | null {
+  const d = DIVISIONS.find((div) => div.teams.some((t) => t.code === code));
+  return d ? `${d.conference} ${d.direction}` : null;
+}

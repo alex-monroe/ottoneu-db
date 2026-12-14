@@ -173,7 +173,8 @@ just backfill-nfl-weekly-stats [--seasons 2025 | 2018-2025] [--season-type REG|P
 just backfill-nfl-weekly-stats --check-parity [--seasons ...] [--dry-run]  # SUM(weekly REG) vs nfl_stats; exits 1 over tolerance. With --dry-run compares the freshly built nflverse frame instead of the table
 just backfill-nfl-weekly-stats --current-season        # Print the NFL season in progress (Jan-Feb = previous year)
 just backfill-players-gsis-id [--dry-run]              # Backfill players.gsis_id from nfl_weekly_stats and nflverse registry (migration 062)
-just backfill-nfl-team-volume [--seasons ...] [--season-type REG|POST|ALL] [--dry-run]  # Backfill team volume into nfl_team_volume & nfl_team_weekly_volume from PBP (migration 063)
+just backfill-nfl-team-volume [--seasons ...] [--season-type REG|POST|ALL] [--dry-run]  # Backfill team volume + offensive EPA into nfl_team_volume & nfl_team_weekly_volume from PBP (migrations 063, 069)
+just backfill-nfl-games [--seasons ...] [--dry-run]  # Backfill the NFL schedule, scores and lines into nfl_games from games.csv (migration 069)
 just backfill-draft-capital [--since YYYY] [--dry-run] # Backfill draft_capital from nflverse draft_picks
 just backfill-vegas [--since YYYY | --current] [--dry-run]  # Backfill team_vegas_lines from nflverse games.csv (--current = projection season only)
 just backfill-depth-charts [--since YYYY] [--until YYYY] [--current] [--dry-run]  # Backfill depth_charts (opening-day depth tier) from nflverse (--current = projection season only)

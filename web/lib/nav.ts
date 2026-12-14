@@ -72,6 +72,12 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    // Real-life NFL teams, from a fantasy angle: EPA, schedule and lines, and
+    // who is getting the targets. Facts about the NFL, so public.
+    label: "NFL",
+    items: [{ href: "/nfl-teams", label: "NFL Teams" }],
+  },
+  {
     label: "Analysis",
     items: [
       // One entry per destination: the tabs inside these pages are the page's

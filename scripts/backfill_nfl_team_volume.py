@@ -15,6 +15,11 @@ Metric definitions (from nflverse play-by-play):
 - `plays`: pass_attempts + rush_attempts + sacks (scrimmage plays)
 - `neutral_*`: plays occurring in neutral game script (0.20 <= wp <= 0.80, |score_diff| <= 7,
   outside final 2 minutes of each half).
+- `epa_*` (offense only; defense is the opponent's offensive rows): over scrimmage
+  plays with a non-null `epa` -- `epa_plays` (count), `epa_total` (sum),
+  `success_plays` (epa > 0). `pass_epa_*` covers dropbacks (attempts, sacks,
+  scrambles); `rush_epa_*` covers the remaining rushes (designed runs). Stored as
+  sums so any span of weeks re-aggregates exactly.
 
 Usage:
     just backfill-nfl-team-volume --seasons 2025 --dry-run
@@ -66,7 +71,7 @@ PBP_USECOLS = [
     "home_team", "away_team", "posteam", "defteam",
     "play_type", "qb_dropback", "rush_attempt", "pass_attempt", "sack",
     "two_point_attempt", "passing_yards", "rushing_yards",
-    "score_differential", "wp", "half_seconds_remaining",
+    "score_differential", "wp", "half_seconds_remaining", "epa",
 ]
 
 
@@ -114,6 +119,19 @@ def load_games() -> pd.DataFrame | None:
     except Exception as e:
         print(f"    SKIP games.csv (game_date will be NULL): {e}")
         return None
+
+
+def _epa_fields(group: pd.DataFrame) -> dict[str, Any]:
+    """The EPA sums and counts for one team-week or team-season group."""
+    return {
+        "epa_plays": int(group["epa_play"].sum()),
+        "epa_total": round(float(group["epa_val"].sum()), 4),
+        "success_plays": int(group["epa_success"].sum()),
+        "pass_epa_plays": int(group["pass_epa_play"].sum()),
+        "pass_epa_total": round(float(group["pass_epa_val"].sum()), 4),
+        "rush_epa_plays": int(group["rush_epa_play"].sum()),
+        "rush_epa_total": round(float(group["rush_epa_val"].sum()), 4),
+    }
 
 
 def aggregate_pbp_team_volume(
@@ -187,6 +205,25 @@ def aggregate_pbp_team_volume(
     df["neutral_rush"] = df["is_rush"] & is_neutral
     df["neutral_drop"] = df["is_dropback"] & is_neutral
 
+    # EPA (offense). A scrimmage play with no epa (rare: some penalties, data
+    # gaps) is left out of both the sum and the play count.
+    epa = (
+        pd.to_numeric(df["epa"], errors="coerce")
+        if "epa" in df.columns
+        else pd.Series(np.nan, index=df.index)
+    )
+    has_epa = df["is_play"] & epa.notna()
+    is_db_play = has_epa & (df["is_dropback"] | df["is_sack"])
+    is_rush_play = has_epa & ~is_db_play
+    epa0 = epa.fillna(0.0)
+    df["epa_play"] = has_epa
+    df["epa_val"] = np.where(has_epa, epa0, 0.0)
+    df["epa_success"] = has_epa & (epa0 > 0)
+    df["pass_epa_play"] = is_db_play
+    df["pass_epa_val"] = np.where(is_db_play, epa0, 0.0)
+    df["rush_epa_play"] = is_rush_play
+    df["rush_epa_val"] = np.where(is_rush_play, epa0, 0.0)
+
     # Group by team-week
     weekly_records: list[dict[str, Any]] = []
     weekly_grouped = df.groupby(["posteam", "season", "week", "season_type"], as_index=False)
@@ -215,6 +252,7 @@ def aggregate_pbp_team_volume(
             "neutral_pass_attempts": int(group["neutral_pass"].sum()),
             "neutral_rush_attempts": int(group["neutral_rush"].sum()),
             "neutral_dropbacks": int(group["neutral_drop"].sum()),
+            **_epa_fields(group),
         })
 
     # Group by team-season
@@ -238,6 +276,7 @@ def aggregate_pbp_team_volume(
             "neutral_pass_attempts": int(group["neutral_pass"].sum()),
             "neutral_rush_attempts": int(group["neutral_rush"].sum()),
             "neutral_dropbacks": int(group["neutral_drop"].sum()),
+            **_epa_fields(group),
         })
 
     return weekly_records, season_records

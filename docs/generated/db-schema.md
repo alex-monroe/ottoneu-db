@@ -1,6 +1,6 @@
 # Database Schema
 
-Forty-two tables owned by this project, grouped into the six subsystems of [SUBSYSTEMS.md](../SUBSYSTEMS.md). Most have UUID primary keys; the OAuth code/token tables are keyed by the SHA-256 hash of their secret instead.
+Forty-three tables owned by this project, grouped into the six subsystems of [SUBSYSTEMS.md](../SUBSYSTEMS.md). Most have UUID primary keys; the OAuth code/token tables are keyed by the SHA-256 hash of their secret instead.
 
 ## Shared Database — Hands Off `fp_*`
 
@@ -23,8 +23,9 @@ The database (self-hosted Supabase on the droplet since 2026-11-23, `https://db.
 | `player_stats` | Ottoneu fantasy season records (FK -> `players`) | `(player_id, season)` |
 | `nfl_stats` | Pure NFL stats from nflverse-data, 2010-present (FK -> `players`) | `(player_id, season)` |
 | `nfl_weekly_stats` | Per-game NFL stats (REG + POST) from nflverse, same stat columns as `nfl_stats` plus `game_date`, `opponent_team`, `gsis_id` and per-game offense snaps (FK -> `players`; migration 061) | `(player_id, season, week, season_type)` |
-| `nfl_team_volume` | Per-team-season offensive volume totals from nflverse play-by-play (plays, pass attempts, rush attempts, dropbacks, sacks, neutral-situation volume; migration 063) | `(team, season, season_type)` |
-| `nfl_team_weekly_volume` | Per-team-game offensive volume totals from nflverse play-by-play with `game_date` and `opponent_team` (migration 063) | `(team, season, week, season_type)` |
+| `nfl_team_volume` | Per-team-season offensive volume totals from nflverse play-by-play (plays, pass attempts, rush attempts, dropbacks, sacks, neutral-situation volume; migration 063) plus offensive EPA sums and play counts (`epa_*`, `success_plays`, `pass_epa_*`, `rush_epa_*`; migration 069) | `(team, season, season_type)` |
+| `nfl_team_weekly_volume` | Per-team-game offensive volume totals from nflverse play-by-play with `game_date` and `opponent_team` (migration 063), plus the same offensive EPA columns as `nfl_team_volume` (migration 069). Defensive EPA = opponents' offensive rows | `(team, season, week, season_type)` |
+| `nfl_games` | NFL schedule from nflverse games.csv: week, kickoff, teams, final score (NULL until played), `spread_line` (positive = home favored) and `total_line` (migration 069). Feeds `/nfl-teams` | `game_id` |
 | `league_prices` | Current salaries (FK -> `players`) | `(player_id, league_id)` |
 | `transactions` | Event log of all roster moves (adds, cuts, trades, auctions) | -- |
 | `trades` | One row per Ottoneu trade from the public `/trade_history` page, scraped by `scripts/scrape_trade_history.py`. Columns: `trade_id` (Ottoneu's), `season`, `accepted_at` / `processed_at` (site clock, `timestamp without time zone`; `processed_at` is the *scheduled* time while pending), `status` (`pending`/`processed`/`removed` — removed = vetoed or withdrawn, the page does not say which), `status_label` (verbatim), `offered_by_team_id/_name`, `offered_to_team_id/_name`, `approve_votes`, `veto_votes`. Coverage starts September 2025; older trades exist only as `transactions` `move` rows. Migration 049. RLS with an anon SELECT policy. See [trades.md](../references/trades.md) | `(league_id, trade_id)` |
