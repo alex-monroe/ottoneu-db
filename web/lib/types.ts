@@ -645,6 +645,13 @@ export interface TargetSharePoint {
   wopr3: number | null;
 }
 
+/** Target share, air-yards share and WOPR over some span of games. */
+export interface UsageShares {
+  share: number | null;
+  airShare: number | null;
+  wopr: number | null;
+}
+
 export interface TargetShareSeries {
   playerId: string;
   ottoneuId: number | null;
@@ -652,4 +659,12 @@ export interface TargetShareSeries {
   position: string;
   seasonTargets: number;
   points: TargetSharePoint[];
+  /** Season to date, over the games he played: Σtargets / Σteam targets. */
+  seasonShares: UsageShares;
+  /**
+   * What the active projection model assumed coming into the season: its
+   * recency-weighted prior-seasons target_share_raw / air_yards_share_raw /
+   * wopr_raw features. Null for a player without that history (rookies, RBs).
+   */
+  projected: UsageShares | null;
 }
