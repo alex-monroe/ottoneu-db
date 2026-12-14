@@ -3,6 +3,7 @@ import {
   formatRecord,
   formatSpread,
   ordinal,
+  projectedUsage,
   rankBy,
   summarizeTeams,
   targetShareSeries,
@@ -118,11 +119,33 @@ describe("targetShareSeries", () => {
     expect(A.points[3].share3).toBeCloseTo(20 / 30);
     expect(A.points[3].wopr3).toBeCloseTo(1.5 * (20 / 30) + 0.7 * (200 / 300));
     expect(A.points[3].share).toBeCloseTo(1);
+    // season to date covers only the games he played (weeks 1, 2, 3, 5)
+    expect(A.seasonShares.share).toBeCloseTo(25 / 40);
+    expect(A.seasonShares.wopr).toBeCloseTo(1.5 * (25 / 40) + 0.7 * (250 / 400));
+    expect(A.projected).toBeNull();
   });
 
   it("drops players with no targets and sorts by season targets", () => {
     const s = targetShareSeries([r("A", 1, 3), r("B", 1, 0), r("C", 1, 7)]);
     expect(s.map((x) => x.playerId)).toEqual(["C", "A"]);
+  });
+});
+
+describe("projectedUsage", () => {
+  it("reads the model's prior share features from JSON text or an object", () => {
+    const fv = { target_share_raw: 0.29, air_yards_share_raw: 0.36, wopr_raw: 0.68, age_curve: -0.6 };
+    expect(projectedUsage(JSON.stringify(fv))).toEqual({ share: 0.29, airShare: 0.36, wopr: 0.68 });
+    expect(projectedUsage(fv)).toEqual({ share: 0.29, airShare: 0.36, wopr: 0.68 });
+  });
+
+  it("is null when the player has no usage prior", () => {
+    expect(projectedUsage({ target_share_raw: null, age_curve: 1 })).toBeNull();
+    expect(projectedUsage(null)).toBeNull();
+    expect(projectedUsage("not json")).toBeNull();
+  });
+
+  it("keeps the features it has", () => {
+    expect(projectedUsage({ target_share_raw: 0.2 })).toEqual({ share: 0.2, airShare: null, wopr: null });
   });
 });
 

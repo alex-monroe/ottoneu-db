@@ -11,13 +11,15 @@
 
 import { cache } from "react";
 import { supabase, fetchAllRows } from "./supabase";
-import { summarizeTeams, targetShareSeries } from "./nfl-team-stats";
+import { fetchActiveProjectionModel } from "./data";
+import { projectedUsage, summarizeTeams, targetShareSeries } from "./nfl-team-stats";
 import type {
   NflGame,
   NflTeamSummary,
   NflTeamWeekRow,
   ReceivingGameRow,
   TargetShareSeries,
+  UsageShares,
 } from "./types";
 
 const REGULAR_SEASON = "REG";
@@ -140,5 +142,41 @@ export async function fetchTargetShare(
       airYards: r.receiving_air_yards ?? 0,
     };
   });
-  return targetShareSeries(games);
+  const series = targetShareSeries(games);
+  const priors = await fetchProjectedUsage(
+    series.map((s) => s.playerId),
+    season,
+  );
+  return series.map((s) => ({ ...s, projected: priors.get(s.playerId) ?? null }));
+}
+
+/**
+ * The active projection model's prior-seasons usage features for these
+ * players' `season` projections, keyed by player id. Empty on any error, so
+ * the chart just loses its projection overlay.
+ */
+async function fetchProjectedUsage(
+  playerIds: string[],
+  season: number,
+): Promise<Map<string, UsageShares>> {
+  const out = new Map<string, UsageShares>();
+  if (playerIds.length === 0) return out;
+  const model = await fetchActiveProjectionModel();
+  if (!model) return out;
+  // pagination-safe: one row per (model, season, player), filtered to one team's ~20 receivers
+  const { data, error } = await supabase
+    .from("model_projections")
+    .select("player_id, feature_values")
+    .eq("model_id", model.id)
+    .eq("season", season)
+    .in("player_id", playerIds);
+  if (error || !data) {
+    if (error) console.error(`fetchProjectedUsage(${season}) error`, error);
+    return out;
+  }
+  for (const row of data) {
+    const usage = projectedUsage(row.feature_values);
+    if (usage) out.set(row.player_id, usage);
+  }
+  return out;
 }
