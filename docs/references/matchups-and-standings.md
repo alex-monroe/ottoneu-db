@@ -331,11 +331,24 @@ Win %, and the cone) for games in progress, with no separate chart code.
   truth: every NFL game it has published (one with an `END GAME` row, usually
   within a day of the final whistle) comes from nflverse. Every other game
   that has kicked off comes from the selected live play-by-play feed
-  (`--feed`, defaulting to `'cbs'` in `scripts/cbs_pbp.py`, with `--feed espn`
-  selecting `scripts/espn_pbp.py`). So Thursday's game switches to nflverse on
+  (`--feed`, defaulting to `'rts'` in `scripts/rts_pbp.py`, with `--feed cbs`
+  selecting `scripts/cbs_pbp.py` and `--feed espn` `scripts/espn_pbp.py`). So Thursday's game switches to nflverse on
   Friday while Sunday's are still live. Each row's `source` column
   (migration 059, widened to allow `'cbs'` in migration 068) records its feed.
-- **CBS Sports is the default live feed** (`scripts/cbs_pbp.py`):
+- **Realtime Sports API is the default live feed** (`scripts/rts_pbp.py`,
+  `REALTIME_SPORTS_API_KEY`). ESPN's site API and CBS's per-game API both
+  block the droplet's IP (Dec 2026); this paid API serves ESPN's own plays,
+  ids and all, from its own servers. `rts_pbp` only renames its fields into
+  ESPN core-API plays (rebuilding the offense from the players' teams and the
+  touchdown try from the play text), so `espn_pbp.espn_rows` scores them, and
+  its rows are labelled `source = 'espn'`. A finished game's plays are kept
+  until nflverse publishes it, so each game costs one metered call per pass
+  only while it is on (about 18k calls a month at one pass a minute). Against
+  2026 Week 14 nflverse PBP (14 games), it matched 276 of 286 skill and kicker
+  scorers exactly with 0 unmapped; 8 of the 10 misses are within half a point.
+  Live games need a paid plan or the 7-day trial (the free tier answers 403
+  `LIVE_DATA_REQUIRES_TRIAL`).
+- **CBS Sports (`--feed cbs`, `scripts/cbs_pbp.py`)**:
   `fetch_week_games` parses the Next.js Flight payload inside
   `www.cbssports.com/nfl/scoreboard/{season}/{stage}/{week}/` (Super Bowl
   skips week 22 to `/post/23/`), and `fetch_game_bundle` queries CBS
@@ -441,7 +454,7 @@ that, and the workflow is manual only now.
   decision to start needs no live feed call. Without the schedule it falls back to
   `next_kickoff` alone.
   Each run reports to Healthchecks.io (check `live-worm`).
-- `just live-score-worm --loop` makes a pass every 60 seconds: CBS Sports (or ESPN with `--feed espn`), then
+- `just live-score-worm --loop` makes a pass every 60 seconds: Realtime Sports API (or CBS / ESPN with `--feed`), then
   nflverse when a finished game might have landed (at most every 30 minutes),
   then Ottoneu's box scores (lineups and live points, via
   `scrape_lineups.scrape_week`) every 5th pass. It rewrites only the games

@@ -1,8 +1,8 @@
 name: Live Score Worm
 
 # Keeps the live week's score worms current, play by play, while NFL games are
-# on (scripts/live_score_worm.py): CBS Sports play-by-play (default; `--feed espn`
-# also supported) for games in progress, nflverse for games it has published,
+# on (scripts/live_score_worm.py): Realtime Sports API play-by-play (default; `--feed
+# cbs|espn` also supported) for games in progress, nflverse for games it has published,
 # Ottoneu's box scores for lineups.
 #
 # Manual runs only. The worm runs on the DigitalOcean droplet: a systemd timer
@@ -59,6 +59,7 @@ jobs:
         env:
           OTTONEU_COOKIE: ${{ secrets.OTTONEU_COOKIE }}
           REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+          REALTIME_SPORTS_API_KEY: ${{ secrets.REALTIME_SPORTS_API_KEY }}
           SITE_URL: https://sofa-db.vercel.app
           # Print each pass as it happens, not when an hours-long job ends.
           PYTHONUNBUFFERED: "1"

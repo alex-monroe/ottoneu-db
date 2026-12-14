@@ -150,6 +150,10 @@ def fetch_plays(event: str) -> list[dict]:
 # --- Reshaping ---------------------------------------------------------------
 
 def _athlete_id(participant: dict) -> str | None:
+    """The participant's ESPN athlete id: ESPN links it (`$ref`); Realtime
+    Sports API's reshaped plays (scripts/rts_pbp.py) give it as `id`."""
+    if participant.get("athlete", {}).get("id"):
+        return str(participant["athlete"]["id"])
     match = re.search(r"/athletes/(\d+)", participant.get("athlete", {}).get("$ref", ""))
     return match.group(1) if match else None
 
@@ -168,6 +172,15 @@ def _play_text(play: dict) -> str:
     """The play's description; after a replay reversal, only the ruling that stood."""
     text = play.get("text") or ""
     return text.rsplit("REVERSED.", 1)[-1]
+
+
+_TRY_START = re.compile(r"\S+ extra point is|TWO-POINT CONVERSION ATTEMPT|DEFENSIVE TWO-POINT")
+
+
+def _before_try(text: str) -> str:
+    """The play's text up to its touchdown try, if it has one."""
+    match = _TRY_START.search(text)
+    return text[:match.start()] if match else text
 
 
 def carrier_gain(play: dict) -> float:
@@ -282,7 +295,8 @@ def espn_rows(plays: list[dict], game: dict, week: int, gsis_of_espn: dict[str, 
             "game_seconds_remaining": game_left,
         }
         text = _play_text(play)
-        if kind == "Penalty" or "No Play" in text or "offsetting" in text:  # nullified
+        snap_text = _before_try(text)  # a penalty on the try doesn't undo the touchdown
+        if kind == "Penalty" or "No Play" in snap_text or "offsetting" in snap_text:  # nullified
             rows.append(base)
             continue
 
@@ -326,6 +340,12 @@ def espn_rows(plays: list[dict], game: dict, week: int, gsis_of_espn: dict[str, 
         lost = kind in _FUMBLE_LOST_TYPES or (kind in _FUMBLE_EITHER_TYPES and "RECOVERED by" in text)
         if lost and roles.get("fumbler"):
             row.update(fumble_lost=1, fumbled_1_player_id=_fumbler(roles, row))
+        elif lost and "FUMBLES" in text:
+            # The feed sometimes leaves out the fumbler (seen on a fumble
+            # returned for a touchdown); then it is the ball carrier.
+            carrier = row.get("receiver_player_id") if row.get("complete_pass") else row.get("rusher_player_id")
+            if carrier:
+                row.update(fumble_lost=1, fumbled_1_player_id=carrier)
 
         rows.append(row)
 
@@ -354,12 +374,16 @@ def _try_row(base: dict, attempt: dict, roles: dict[str, str]) -> dict | None:
     if kind is None:
         return None
     row = {**base, "play_id": base["play_id"] + 0.5}
+    # A good kick's kicker is its `patScorer`: `kicker` can be someone else
+    # (who kicked off, on a kick return touchdown) or missing. A kick that
+    # failed has no scorer of its own — `patScorer` is then a defender who
+    # returned a block — so it goes to `kicker`.
     if kind == _PAT_GOOD:
-        row.update(kicker_player_id=roles.get("kicker"), extra_point_result="good")
+        row.update(kicker_player_id=roles.get("patScorer") or roles.get("kicker"), extra_point_result="good")
     elif kind == _PAT_MISSED:
-        row.update(kicker_player_id=roles.get("kicker"), extra_point_result="failed")
+        row.update(kicker_player_id=roles.get("kicker") or roles.get("patScorer"), extra_point_result="failed")
     elif kind == _PAT_BLOCKED:
-        row.update(kicker_player_id=roles.get("kicker"), extra_point_result="blocked")
+        row.update(kicker_player_id=roles.get("kicker") or roles.get("patScorer"), extra_point_result="blocked")
     elif kind in (_TWO_POINT_PASS, _TWO_POINT_RUSH):
         if not attempt.get("value"):
             return None  # a failed try scores nobody
