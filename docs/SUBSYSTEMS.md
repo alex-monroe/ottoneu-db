@@ -51,7 +51,7 @@ is league-specific.
 | **Ingestion** | `scripts/backfill_nfl_stats.py` · `backfill_nfl_weekly_stats.py` · `backfill_players_gsis_id.py` · `backfill_nfl_team_volume.py` · `backfill_nfl_games.py` · `backfill_depth_charts.py` · `backfill_draft_capital.py` · `backfill_ngs_passing.py` · `backfill_red_zone.py` · `backfill_team_coaching.py` · `backfill_vegas_lines.py` · `seed_preseason_win_totals.py` |
 | **Queue** | `scripts/enqueue.py` → `scripts/worker.py` → `scripts/tasks/` (`pull_nfl_stats`, `pull_player_stats`) |
 | **Commands** | `just backfill-nfl-stats` · `just backfill-nfl-weekly-stats` · `just backfill-players-gsis-id` · `just backfill-nfl-team-volume` · `just backfill-nfl-games` · `just backfill-depth-charts` · `just backfill-draft-capital` · `just backfill-ngs` · `just backfill-red-zone` · `just backfill-vegas` · `just seed-win-totals` · `just coverage-report` |
-| **Routes** | `/vegas-lines` · `/depth-charts` (both exist to spot-check the data feeding specific model features) · `/nfl-teams`, `/nfl-teams/[team]` (public fantasy-facing team pages: EPA, schedule/lines, rolling target share) |
+| **Routes** | `/vegas-lines` · `/depth-charts` (both exist to spot-check the data feeding specific model features) · `/nfl-teams`, `/nfl-teams/[team]` (public fantasy-facing team pages: EPA, schedule/lines, rolling target share vs the projection's preseason share prior) |
 | **Docs** | [ARCHITECTURE.md](ARCHITECTURE.md#data-pipeline) · [generated/db-schema.md](generated/db-schema.md) · [GLOSSARY.md](GLOSSARY.md#2-nfl-advanced-stats) |
 
 **Watch out:** `player_stats` and `nfl_stats` are easy to confuse. `nfl_stats` is real

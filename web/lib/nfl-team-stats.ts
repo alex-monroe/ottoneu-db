@@ -12,6 +12,7 @@ import type {
   ReceivingGameRow,
   TargetSharePoint,
   TargetShareSeries,
+  UsageShares,
 } from "./types";
 
 /** Games in the rolling target-share window. */
@@ -217,18 +218,55 @@ export function targetShareSeries(rows: ReceivingGameRow[]): TargetShareSeries[]
       return point;
     });
     const first = games[0];
+    const seasonTargets = games.reduce((s, g) => s + g.targets, 0);
+    const seasonTeamTargets = games.reduce((s, g) => s + (teamTargets.get(g.week) ?? 0), 0);
+    const seasonTeamAir = games.reduce((s, g) => s + (teamAir.get(g.week) ?? 0), 0);
+    const share = ratio(seasonTargets, seasonTeamTargets);
+    const airShare =
+      seasonTeamAir > 0 ? games.reduce((s, g) => s + g.airYards, 0) / seasonTeamAir : null;
     series.push({
       playerId: first.playerId,
       ottoneuId: first.ottoneuId,
       name: first.name,
       position: first.position,
-      seasonTargets: games.reduce((s, g) => s + g.targets, 0),
+      seasonTargets,
       points,
+      seasonShares: {
+        share,
+        airShare,
+        wopr: share !== null && airShare !== null ? 1.5 * share + 0.7 * airShare : null,
+      },
+      projected: null,
     });
   }
   return series
     .filter((s) => s.seasonTargets > 0)
     .sort((a, b) => b.seasonTargets - a.seasonTargets);
+}
+
+/**
+ * Read the projection model's prior-seasons usage features out of a
+ * model_projections.feature_values blob (stored as JSON text or jsonb).
+ * Null when the player has none of them, e.g. a rookie.
+ */
+export function projectedUsage(featureValues: unknown): UsageShares | null {
+  let fv: unknown = featureValues;
+  if (typeof fv === "string") {
+    try {
+      fv = JSON.parse(fv);
+    } catch {
+      return null;
+    }
+  }
+  if (!fv || typeof fv !== "object") return null;
+  const rec = fv as Record<string, unknown>;
+  const num = (k: string) => (typeof rec[k] === "number" && Number.isFinite(rec[k]) ? (rec[k] as number) : null);
+  const out: UsageShares = {
+    share: num("target_share_raw"),
+    airShare: num("air_yards_share_raw"),
+    wopr: num("wopr_raw"),
+  };
+  return out.share === null && out.airShare === null && out.wopr === null ? null : out;
 }
 
 /** Win-loss(-tie) from a team's played games. */
