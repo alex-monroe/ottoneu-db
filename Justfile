@@ -264,6 +264,10 @@ stat-eval *args:
 keeper-backtest *args:
     {{python}} -m scripts.keeper_value.backtest {{args}}
 
+# Kicker volume study: coach vs offense vs kicker (~1 min; downloads ~450 MB once; no database)
+kicker-volume *args:
+    {{python}} -m scripts.kicker_volume.study {{args}}
+
 # Fit the keeper outlook and write keeper_outlook (current season; --backfill for history, --dry-run)
 keeper-publish *args:
     {{python}} -m scripts.keeper_value.publish {{args}}
