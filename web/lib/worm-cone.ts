@@ -83,7 +83,7 @@ export function coneFrom(
 /**
  * Each side's 80% range for its *final* score, seen from point `from`: its
  * points plus everything still projected, give or take the uncertainty of all
- * the minutes still to play. (The drawn cone ends at the last scoring play,
+ * the minutes still to play. (The drawn cone ends at the worm's last point,
  * which can come before the last whistle; this is the whole way.)
  */
 export function finalRanges(

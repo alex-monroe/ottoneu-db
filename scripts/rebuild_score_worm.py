@@ -52,7 +52,10 @@ each side's projected points still to come (`home_proj_remaining` /
 any moment, a side's score at a later moment is expected to be its score now
 plus the projected points that come off the board in between, give or take
 WORM_LINEUP_SD × √(the lineup minutes played in between). A "Kickoff" row
-before the first score holds the pre-game value. `just rebuild-score-worm
+before the first score holds the pre-game value. While the starters' games run
+on without a score for MAX_POINT_GAP, a row with the same totals and no note
+records the win probability as their projections run down, so a quiet stretch
+is drawn as a slide rather than charged to the next scoring play. `just rebuild-score-worm
 --calibrate` checks the model against every finished week, fitting the spread
 on the other weeks each time.
 """
@@ -91,6 +94,9 @@ ROSTER_URL = _NFLVERSE + "/rosters/roster_{season}.parquet"
 GAMES_URL = "https://github.com/nflverse/nfldata/raw/master/data/games.csv"
 
 ADJUSTMENT_NOTE = "Adjustment to Ottoneu's final"
+
+# The longest a worm goes between points while its starters' games are running.
+MAX_POINT_GAP = timedelta(minutes=5)
 
 # Two totals closer than this are the same score (points are kept to 2 dp).
 _EPSILON = 0.005
@@ -481,6 +487,8 @@ def build_game_plays(
     without them the progress columns are None. `win_model` (with `clocks`)
     adds the home win probability, and a "Kickoff" row at 0–0 ahead of the
     first score holding the pre-game value; without it that column is None.
+    It also adds a row without a note wherever the starters' game clocks ran for
+    MAX_POINT_GAP with no score, and one when the last of their games so far ends.
 
     `sources` (nfl game id -> 'nflverse' or 'espn') labels each play's row with
     the feed it came from. `adjust=False` (a week still being played) never
@@ -516,7 +524,7 @@ def build_game_plays(
             return {"home": 0.0, "away": 0.0}
         return {side: round(v, 2) for side, v in win_model.remaining(clocks, when).items()}
 
-    def emit(at: datetime, note: str, *, finished: bool = False, source: str | None = None) -> None:
+    def emit(at: datetime, note: str | None, *, finished: bool = False, source: str | None = None) -> None:
         when = pd.Timestamp(at)
         remaining = projected_remaining(when, finished)
         shares = {
@@ -540,6 +548,30 @@ def build_game_plays(
             "source": source,
         })
 
+    relevant = (
+        [clocks[g] for g in {g for _s, g, _p in win_model.starters if g} if g in clocks]
+        if win_model is not None and clocks is not None else []
+    )
+    ticking = sorted({t for clock in relevant for t in clock.times})
+
+    def clock_moved(when: pd.Timestamp) -> bool:
+        last = pd.Timestamp(rows[-1]["play_at"])
+        return any(clock.at(when) != clock.at(last) for clock in relevant)
+
+    def fill_gap(until: pd.Timestamp) -> None:
+        """Rows every MAX_POINT_GAP from the last row up to `until`, only while a
+        starter's game clock is moving: none overnight, at halftime or in a delay."""
+        tick = pd.Timestamp(rows[-1]["play_at"]) + MAX_POINT_GAP
+        while tick < until:
+            if clock_moved(tick):
+                emit(tick.to_pydatetime(), None)
+            else:  # standing still: start counting again from the next play
+                upcoming = bisect_right(ticking, tick)
+                if upcoming == len(ticking):
+                    return
+                tick = ticking[upcoming]
+            tick += MAX_POINT_GAP
+
     for at, nfl_game, _play_id, points in events:
         credited = [(owner[g], pts) for g, pts in points.items() if g in owner]
         if not credited:
@@ -547,12 +579,22 @@ def build_game_plays(
         if not rows and win_model is not None and clocks is not None:
             starts = [clocks[g].times[0] for _s, g, _p in win_model.starters if g in clocks and clocks[g].times]
             emit(min([*starts, at]).to_pydatetime(), KICKOFF_NOTE)
+        if rows:
+            fill_gap(at)
         for (side, _name), pts in credited:
             totals[side] += pts
         note = " · ".join(f"{name} {pts:+.2f}" for (_side, name), pts in credited)
         emit(at.to_pydatetime(), note, source=(sources or {}).get(nfl_game))
 
     off = any(abs(official[side] - totals[side]) >= _EPSILON for side in totals)
+    if rows and ticking:
+        # On to the latest play; and if no game is under way there, its closing value
+        # (unless the adjustment row below is about to settle it).
+        latest = ticking[-1]
+        fill_gap(latest)
+        under_way = any(clock.times and not clock.finished for clock in relevant)
+        if not under_way and not (off and adjust) and clock_moved(latest):
+            emit(latest.to_pydatetime(), None)
     if rows and off and adjust:
         totals.update(official)
         last = datetime.fromisoformat(rows[-1]["play_at"])

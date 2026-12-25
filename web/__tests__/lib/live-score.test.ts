@@ -32,6 +32,13 @@ const snap = (at: string, home: number, away: number): ScoreSnapshot => ({
 });
 
 describe("liveTotalsOf", () => {
+  it("dates the score from the play that made it, not a later quiet point", () => {
+    const at = (scraped_at: string, home_points: number) => ({ scraped_at, home_points, away_points: 3 });
+    expect(
+      liveTotalsOf({ source: "live", snapshots: [at("t1", 5), at("t2", 9), at("t3", 9), at("t4", 9)] }),
+    ).toEqual({ home: 9, away: 3, at: "t2" });
+  });
+
   const snapshots = [snap("2026-11-01T17:00:00Z", 0, 0), snap("2026-11-01T18:05:00Z", 21.5, 9.2)];
 
   it("is the end of a live worm", () => {

@@ -134,7 +134,7 @@ describe("wormChart", () => {
   it("says where the points came from", () => {
     expect(wormChart(WEEK, "Alpha", "Beta")!.summary).toMatch(/read during game windows/);
     expect(wormChart(WEEK, "Alpha", "Beta", "plays")!.summary).toMatch(
-      /One point per scoring play, rebuilt from NFL play-by-play\.$/,
+      /One point per scoring play, and every 5 minutes of play without one, rebuilt from NFL play-by-play\.$/,
     );
   });
 
@@ -227,6 +227,30 @@ describe("win probability", () => {
     const points = buildWorm(COMEBACK);
     expect(points.map((p) => p.winPct)).toEqual([60, 20, 5, 100]);
     expect(points[0].label).toBe("Start");
+  });
+
+  it("keeps points between scores, where only the win probability moved", () => {
+    const points = buildWorm([
+      wp("2026-09-13T17:00:00Z", 0, 0, 0.6, "Kickoff"),
+      wp("2026-09-13T17:05:00Z", 0, 0, 0.57),
+      wp("2026-09-13T17:08:00Z", 6, 0, 0.65),
+      wp("2026-09-13T17:13:00Z", 6, 0, 0.61),
+      wp("2026-09-13T17:15:00Z", 6, 8, 0.5),
+    ]);
+    expect(points.map((p) => [p.left, p.right, p.winPct])).toEqual([
+      [0, 0, 60], [0, 0, 57], [6, 0, 65], [6, 0, 61], [6, 8, 50],
+    ]);
+  });
+
+  it("still needs two distinct scores", () => {
+    expect(
+      buildWorm([
+        wp("2026-09-13T17:00:00Z", 0, 0, 0.6, "Kickoff"),
+        wp("2026-09-13T17:05:00Z", 0, 0, 0.57),
+        wp("2026-09-13T17:08:00Z", 6, 0, 0.65),
+        wp("2026-09-13T17:13:00Z", 6, 0, 0.61),
+      ]),
+    ).toEqual([]);
   });
 
   it("flips with the sides", () => {
