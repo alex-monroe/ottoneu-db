@@ -1,5 +1,5 @@
 /**
- * The worm's chosen view (Clock / Minutes played / Win %) survives a reload and
+ * The worm's chosen view (Win % / Clock / Minutes played) survives a reload and
  * the live page's refresh, because it is kept in the URL (`?worm=`).
  */
 import "@testing-library/jest-dom";
@@ -41,22 +41,23 @@ beforeEach(() => {
 });
 
 describe("ScoreWorm view", () => {
-  it("starts on the clock", () => {
+  it("lists win probability first and starts on it", () => {
+    renderWorm();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Win %", "Clock", "Minutes played"]);
+    expect(pressed()).toHaveTextContent("Win %");
+  });
+
+  it("starts on the view named in the URL", () => {
+    search = new URLSearchParams("worm=clock");
     renderWorm();
     expect(pressed()).toHaveTextContent("Clock");
   });
 
-  it("starts on the view named in the URL", () => {
-    search = new URLSearchParams("worm=win");
+  it("writes the chosen view to the URL, and clears it for win probability", () => {
     renderWorm();
-    expect(pressed()).toHaveTextContent("Win %");
-  });
-
-  it("writes the chosen view to the URL, and clears it for the clock", () => {
-    renderWorm();
-    fireEvent.click(screen.getByRole("button", { name: "Win %" }));
-    expect(window.location.search).toBe("?worm=win");
     fireEvent.click(screen.getByRole("button", { name: "Clock" }));
+    expect(window.location.search).toBe("?worm=clock");
+    fireEvent.click(screen.getByRole("button", { name: "Win %" }));
     expect(window.location.search).toBe("");
   });
 
@@ -64,5 +65,20 @@ describe("ScoreWorm view", () => {
     search = new URLSearchParams("worm=minutes");
     renderWorm(PLAYS.map(({ scraped_at, home_points, away_points }) => ({ scraped_at, home_points, away_points })));
     expect(screen.queryByRole("button", { name: "Minutes played" })).toBeNull();
+    expect(screen.getByRole("table")).toHaveAccessibleName("Running score by snapshot");
+  });
+});
+
+describe("ScoreWorm on phones", () => {
+  it("keeps sideways drags on the chart for scrubbing, not page scrolling", () => {
+    const { container } = renderWorm();
+    expect(container.querySelector('[aria-hidden="true"].touch-pan-y')).not.toBeNull();
+  });
+
+  it("hides the text table with a wrapper, since sr-only can't shrink a table", () => {
+    renderWorm();
+    const table = screen.getByRole("table");
+    expect(table).not.toHaveClass("sr-only");
+    expect(table.parentElement).toHaveClass("sr-only");
   });
 });

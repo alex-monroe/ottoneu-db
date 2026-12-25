@@ -324,8 +324,8 @@ Every 2026 week from week 1 on has been rebuilt, so the worm has no gap.
 `scripts/live_score_worm.py` (`just live-score-worm`) draws the live week's
 worm with the same scoring, minutes, win probability and cone code as the
 rebuild, while the games are on. It writes the same `matchup_score_plays` rows,
-so the game page and `/matchup` show the full worm (Clock, Minutes played,
-Win %, and the cone) for games in progress, with no separate chart code.
+so the game page and `/matchup` show the full worm (Win %, Clock,
+Minutes played, and the cone) for games in progress, with no separate chart code.
 
 - **Live feed + nflverse, chosen per NFL game.** nflverse is the source of
   truth: every NFL game it has published (one with an `END GAME` row, usually
@@ -395,10 +395,14 @@ Win %, and the cone) for games in progress, with no separate chart code.
   `league_matchups.status`, because that comes from the slower schedule scrape
   and can still say `scheduled` while the matchup's starters are playing. For
   the same reason `/matchup` fetches the worm whatever the status says.
-- **The chosen view is in the URL** (`?worm=minutes` / `?worm=win`; Clock, the
+- **The chosen view is in the URL** (`?worm=clock` / `?worm=minutes`; Win %, the
   default, leaves it out), written with `history.replaceState`. It survives the
   refresh, a full reload and a shared link. A view the game doesn't have falls
-  back to Clock.
+  back to its first one (Clock on a scrape-only week).
+- **On a phone, a sideways drag scrubs the chart.** Its wrapper sets
+  `touch-action: pan-y pinch-zoom`, so only vertical drags scroll the page. The
+  screen-reader table sits inside an `sr-only` `<div>`: `sr-only` on the `<table>`
+  itself can't shrink it, and its headers made the whole page scroll sideways.
 - **The headline score is ESPN's, with Ottoneu's beside it** (`web/lib/live-score.ts`).
   On `/scoreboard`, `/scoreboard/[gameId]` and `/matchup`, each side's score
   is the end of the live worm, and Ottoneu's own score, the official one, is
@@ -475,7 +479,7 @@ that, and the workflow is manual only now.
 
 #### Minutes played: the worm by lineup minutes, not the clock
 
-A rebuilt worm has a **Clock | Minutes played** toggle. In the minutes view
+A rebuilt worm has a **Win % | Clock | Minutes played** toggle. In the minutes view
 each team's score is plotted against the share of *its own* lineup's game
 minutes that have elapsed, which is closer to cricket's worm, where each innings
 is measured in its own overs. It answers "who was ahead at the same point in
@@ -508,7 +512,7 @@ clock but may be level minute for minute.
 
 #### Win %: the worm as win probability
 
-The third view, **Win %**, plots the left team's chance of winning against the
+The first and default view, **Win %**, plots the left team's chance of winning against the
 clock, from the pre-game value to 100% or 0% at the end. Its footnote gives
 the pre-game favourite and the winner's low point (its comeback). The x-axis
 is always the clock: win probability depends on where *both* lineups stand at
@@ -557,7 +561,8 @@ The model (`WinModel` in `scripts/rebuild_score_worm.py`; one
 
 #### The hurricane cone: where each team was headed
 
-On a rebuilt worm's **Clock** and **Minutes played** views, hovering a point
+On a rebuilt worm's **Clock** and **Minutes played** views, hovering (or
+dragging a finger to) a point
 shades each team's 80% range from there to the end, like a hurricane forecast
 cone. It
 has no width at the hovered moment and widens to the team's likely final-score

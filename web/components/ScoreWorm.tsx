@@ -26,11 +26,11 @@ import {
 /**
  * The score worm: both sides' running totals, play by play (scrape by scrape
  * until a week is rebuilt) — cricket's worm chart for a fantasy week. A rebuilt
- * point's tooltip also says who scored. A rebuilt worm can switch its x-axis
- * from the clock to **minutes played** — each team's score against the share
- * of its own lineup's game minutes played — or its y-axis to the left team's
- * **win probability**. On a rebuilt worm's Clock and Minutes played views,
- * hovering a point shades each team's 80% "hurricane" cone from there to the
+ * point's tooltip also says who scored. A rebuilt worm opens on the left team's
+ * **win probability**, and can switch to the running totals by the clock or by
+ * **minutes played** — each team's score against the share of its own lineup's
+ * game minutes played. On a rebuilt worm's Clock and Minutes played views,
+ * hovering (or dragging a finger to) a point shades each team's 80% "hurricane" cone from there to the
  * end (lib/worm-cone.ts, computed here per hover). Everything else is computed on
  * the server (lib/score-worm.ts); this component only draws it.
  *
@@ -46,20 +46,21 @@ interface Side {
 
 const COLORS = { left: "var(--worm-left)", right: "var(--worm-right)" } as const;
 
-type View = "clock" | "minutes" | "win";
+type View = "win" | "clock" | "minutes";
 
 const VIEWS: { key: View; label: string }[] = [
+  { key: "win", label: "Win %" },
   { key: "clock", label: "Clock" },
   { key: "minutes", label: "Minutes played" },
-  { key: "win", label: "Win %" },
 ];
 
 /**
- * The chosen view lives in the URL (`?worm=win`), so it survives a reload, a
- * shared link, and the live page's minute-by-minute refresh. Clock, the
+ * The chosen view lives in the URL (`?worm=clock`), so it survives a reload, a
+ * shared link, and the live page's minute-by-minute refresh. Win %, the
  * default, leaves the URL alone.
  */
 const VIEW_PARAM = "worm";
+const DEFAULT_VIEW: View = "win";
 
 function isView(value: string | null): value is View {
   return VIEWS.some(({ key }) => key === value);
@@ -67,7 +68,7 @@ function isView(value: string | null): value is View {
 
 function rememberView(view: View) {
   const url = new URL(window.location.href);
-  if (view === "clock") url.searchParams.delete(VIEW_PARAM);
+  if (view === DEFAULT_VIEW) url.searchParams.delete(VIEW_PARAM);
   else url.searchParams.set(VIEW_PARAM, view);
   // Next.js syncs native replaceState with useSearchParams, no server round trip.
   window.history.replaceState(window.history.state, "", url);
@@ -189,13 +190,13 @@ export default function ScoreWorm({
   win: { summary: string } | null;
 }) {
   const requested = useSearchParams().get(VIEW_PARAM);
-  const [chosen, setChosen] = useState<View>(isView(requested) ? requested : "clock");
+  const [chosen, setChosen] = useState<View>(isView(requested) ? requested : DEFAULT_VIEW);
   const [hover, setHover] = useState<number | null>(null);
   const available = VIEWS.filter(
     ({ key }) => key === "clock" || (key === "minutes" && minutes) || (key === "win" && win),
   );
-  // A view this game doesn't have (a link from a rebuilt week to a scrape-only one) shows the clock.
-  const view: View = available.some(({ key }) => key === chosen) ? chosen : "clock";
+  // A view this game doesn't have (Win % on a scrape-only week) shows the first one it does.
+  const view: View = available.some(({ key }) => key === chosen) ? chosen : available[0].key;
   const byMinutes = view === "minutes" && minutes !== null;
   const byWin = view === "win" && win !== null;
   const minutesCone = useMemo(() => (minutes ? minutesConePoints(minutes.points) : null), [minutes]);
@@ -229,6 +230,11 @@ export default function ScoreWorm({
   const minutesData = byMinutes ? withBands(minutes.points) : [];
   const tickLabel = new Map(ticks.map((t) => [t.index, t.label]));
   const shown: WormReading[] = byMinutes ? minutes.points : points;
+  const trackHover = (state: { activeTooltipIndex?: number | string | null }) => {
+    if (!coneOn) return;
+    const index = state.activeTooltipIndex;
+    setHover(index == null ? null : Number(index));
+  };
 
   return (
     <figure className="rounded-lg border border-line bg-raised p-4">
@@ -274,16 +280,18 @@ export default function ScoreWorm({
         </span>
       </figcaption>
 
-      <div className="h-56 w-full sm:h-64" aria-hidden="true">
+      {/* On touch, a sideways drag scrubs the chart; only vertical drags (and pinches) move the page. */}
+      <div
+        className="h-56 w-full touch-pan-y touch-pinch-zoom select-none sm:h-64"
+        aria-hidden="true"
+      >
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={byMinutes ? minutesData : clockData}
-            margin={{ top: 8, right: 8, bottom: 0, left: -8 }}
-            onMouseMove={(state) => {
-              if (!coneOn) return;
-              const index = state?.activeTooltipIndex;
-              setHover(index == null ? null : Number(index));
-            }}
+            // "100%" needs the full axis width; scores leave room to spare.
+            margin={{ top: 8, right: 8, bottom: 0, left: byWin ? 0 : -8 }}
+            onMouseMove={trackHover}
+            onTouchMove={trackHover}
             onMouseLeave={() => setHover(null)}
           >
             <CartesianGrid vertical={false} stroke="var(--line)" />
@@ -388,35 +396,38 @@ export default function ScoreWorm({
 
       <p className="mt-2 text-xs text-ink-subtle">
         {byWin ? win.summary : byMinutes ? minutes.summary : summary}
-        {coneOn && " Hover a point to see where each team was headed from there: the shading is its 80% range."}
+        {coneOn && " Hover or drag to a point to see where each team was headed from there: the shading is its 80% range."}
       </p>
 
-      {/* The chart is aria-hidden; this is its text equivalent. */}
-      <table className="sr-only">
-        <caption>
-          {byWin
-            ? "Win probability by play"
-            : byMinutes
-              ? "Running score by share of lineup minutes played"
-              : "Running score by snapshot"}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">{byMinutes ? "Lineup minutes played" : "Time"}</th>
-            <th scope="col">{left.name}{byWin ? " win %" : ""}</th>
-            <th scope="col">{right.name}{byWin ? " win %" : ""}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((p, i) => (
-            <tr key={i}>
-              <td>{p.label}</td>
-              <td>{byWin && p.winPct != null ? `${Math.round(p.winPct)}%` : p.left.toFixed(2)}</td>
-              <td>{byWin && p.winPct != null ? `${Math.round(100 - p.winPct)}%` : p.right.toFixed(2)}</td>
+      {/* The chart is aria-hidden; this is its text equivalent. The wrapper is what
+          hides it: a <table> ignores sr-only's 1px width, and widens the page on phones. */}
+      <div className="sr-only">
+        <table>
+          <caption>
+            {byWin
+              ? "Win probability by play"
+              : byMinutes
+                ? "Running score by share of lineup minutes played"
+                : "Running score by snapshot"}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{byMinutes ? "Lineup minutes played" : "Time"}</th>
+              <th scope="col">{left.name}{byWin ? " win %" : ""}</th>
+              <th scope="col">{right.name}{byWin ? " win %" : ""}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.map((p, i) => (
+              <tr key={i}>
+                <td>{p.label}</td>
+                <td>{byWin && p.winPct != null ? `${Math.round(p.winPct)}%` : p.left.toFixed(2)}</td>
+                <td>{byWin && p.winPct != null ? `${Math.round(100 - p.winPct)}%` : p.right.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }
