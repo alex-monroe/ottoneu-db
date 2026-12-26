@@ -1,8 +1,8 @@
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import { LEAGUE_ID } from "@/lib/config";
-import { fetchMatchup } from "@/lib/matchups";
-import { fetchLiveGame, fetchScoreSnapshots } from "@/lib/matchup-lineups";
+import { fetchMatchup, fetchMatchups } from "@/lib/matchups";
+import { fetchLiveTotals, fetchLiveWeek, fetchScoreSnapshots } from "@/lib/matchup-lineups";
 import { wormChart } from "@/lib/score-worm";
 import { LIVE_REFRESH_SECONDS, fetchGamesAreLive } from "@/lib/live-worm";
 import {
@@ -30,6 +30,7 @@ import PlayerName from "@/components/PlayerName";
 import TeamName from "@/components/TeamName";
 import ScoreWorm from "@/components/ScoreWorm";
 import LiveRefresh from "@/components/LiveRefresh";
+import MatchupSwitcher from "@/components/MatchupSwitcher";
 
 /**
  * One head-to-head game: both actual lineups, slot against slot, with each
@@ -368,13 +369,32 @@ export default async function GamePage({ params }: Props) {
   const game = await load(params);
   if (!game) notFound();
 
-  const [live, asOf, viewerTeam, history, gamesAreLive] = await Promise.all([
-    fetchLiveGame(game.season, game.week, game.game_id),
+  const slatePromise = fetchMatchups(game.season).then((all) =>
+    all.filter((m) => m.week === game.week),
+  );
+  const [slate, liveWeek, liveTotals, asOf, viewerTeam, history, gamesAreLive] = await Promise.all([
+    slatePromise,
+    fetchLiveWeek(game.season, game.week),
+    slatePromise.then((s) =>
+      fetchLiveTotals(game.season, game.week, s.map((m) => m.game_id)),
+    ),
     fetchWeeklyAsOf(game.season, game.week),
     getViewerTeam(),
     fetchScoreSnapshots(game.game_id),
     fetchGamesAreLive(),
   ]);
+  const live = liveWeek.get(game.game_id) ?? null;
+  // This game's score comes from the worm drawn below, so its tile in the
+  // switcher and the headline can't disagree.
+  const scoreOf = (m: Matchup) => {
+    const lineups = liveWeek.get(m.game_id);
+    return shownScore({
+      official: officialScores(m, lineups),
+      live: m.game_id === game.game_id ? liveTotalsOf(history) : liveTotals.get(m.game_id),
+      gamesAreLive,
+      settled: isSettled(m.status, lineups),
+    });
+  };
   // Refresh while NFL games are on and this matchup is still being decided. Not
   // keyed on game.status alone: it comes from a slower scrape and can still say
   // "scheduled" with the matchup's starters playing.
@@ -396,10 +416,36 @@ export default async function GamePage({ params }: Props) {
     />
   );
 
+  const switcher = (
+    <MatchupSwitcher
+      week={game.week}
+      currentGameId={game.game_id}
+      games={slate.map((m) => {
+        const shown = scoreOf(m);
+        // As on the scoreboard cards: Ottoneu reads 0.00 before kickoff.
+        const played = m.status !== "scheduled" || shown.official != null;
+        return {
+          gameId: m.game_id,
+          home: {
+            name: m.home_team_name,
+            score: played ? shown.home : null,
+            mine: sameTeamName(m.home_team_name, viewerTeam),
+          },
+          away: {
+            name: m.away_team_name,
+            score: played ? shown.away : null,
+            mine: sameTeamName(m.away_team_name, viewerTeam),
+          },
+        };
+      })}
+    />
+  );
+
   if (!live) {
     return (
       <PageShell width="narrow">
         {header}
+        {switcher}
         <EmptyState title="No lineups stored for this game">
           Lineups are read from Ottoneu&apos;s box score while a week is being played
           (<code>just scrape-lineups</code>, every 5 minutes through game windows).
@@ -417,16 +463,12 @@ export default async function GamePage({ params }: Props) {
   const homeName = live.home.team_name || game.home_team_name;
   const awayName = live.away.team_name || game.away_team_name;
   const worm = wormChart(history.snapshots, homeName, awayName, history.source);
-  const score = shownScore({
-    official: officialScores(game, live),
-    live: liveTotalsOf(history),
-    gamesAreLive,
-    settled: isSettled(game.status, live),
-  });
+  const score = scoreOf(game);
 
   return (
     <PageShell>
       {header}
+      {switcher}
       {refreshing && <LiveRefresh seconds={LIVE_REFRESH_SECONDS} />}
 
       <Scoreboard
