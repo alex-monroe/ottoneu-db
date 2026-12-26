@@ -101,15 +101,6 @@ export async function fetchLiveWeek(
   return groupGames(entries, scrapedAt);
 }
 
-/** One game's lineups, or null when none have been scraped for it. */
-export async function fetchLiveGame(
-  season: number,
-  week: number,
-  gameId: number,
-): Promise<LiveGame | null> {
-  return (await fetchLiveWeek(season, week)).get(gameId) ?? null;
-}
-
 /** Play-by-play row `source` values emitted while an NFL week is live. */
 export const LIVE_PLAY_SOURCES = ["espn", "cbs"] as const;
 

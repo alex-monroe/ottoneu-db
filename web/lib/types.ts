@@ -668,3 +668,19 @@ export interface TargetShareSeries {
    */
   projected: UsageShares | null;
 }
+
+/** One side of a game tile in the game page's matchup switcher. */
+export interface MatchupSwitcherSide {
+  name: string;
+  /** Null before the game is under way. */
+  score: number | null;
+  /** The viewer's own team. */
+  mine: boolean;
+}
+
+/** One of the week's games in the game page's matchup switcher. */
+export interface MatchupSwitcherGame {
+  gameId: number;
+  home: MatchupSwitcherSide;
+  away: MatchupSwitcherSide;
+}
