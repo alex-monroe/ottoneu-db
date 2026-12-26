@@ -22,7 +22,7 @@ export interface TeamScores {
 
 /** The worm's running total after its latest play. */
 export interface LiveTotals extends TeamScores {
-  /** The latest play's wall-clock time. */
+  /** When the total last moved (`liveTotalsOf`), or the worm's last point (`fetchLiveTotals`). */
   at: string;
 }
 
@@ -39,12 +39,19 @@ export interface ShownScore extends TeamScores {
 /**
  * The running total at the end of a game's worm, only while it is live (some
  * play came from ESPN). A worm rebuilt from nflverse ends on Ottoneu's final
- * already, so there is nothing to show beside it.
+ * already, so there is nothing to show beside it. `at` is the latest scoring
+ * play, not a later point that only updates the win probability.
  */
 export function liveTotalsOf(history: ScoreHistory): LiveTotals | null {
   if (history.source !== "live" || history.snapshots.length === 0) return null;
   const last = history.snapshots[history.snapshots.length - 1];
-  return { home: last.home_points, away: last.away_points, at: last.scraped_at };
+  let scored = last;
+  for (let i = history.snapshots.length - 2; i >= 0; i -= 1) {
+    const s = history.snapshots[i];
+    if (s.home_points !== last.home_points || s.away_points !== last.away_points) break;
+    scored = s;
+  }
+  return { home: last.home_points, away: last.away_points, at: scored.scraped_at };
 }
 
 /**

@@ -169,7 +169,8 @@ export async function fetchLiveTotals(
 
 /**
  * One game's score history, oldest first — the data behind the score worm.
- * Whenever `matchup_score_plays` has the game that is every scoring play —
+ * Whenever `matchup_score_plays` has the game that is every scoring play (plus
+ * a point every 5 minutes of play without one) —
  * `live` while any row came from CBS or ESPN (the week is in progress), `plays`
  * once the whole week is rebuilt from nflverse; otherwise the lineup scrapes
  * (`matchup_score_snapshots`). Empty when neither is stored or a read fails:

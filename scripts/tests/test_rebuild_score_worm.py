@@ -13,6 +13,7 @@ import pytest
 from scripts.rebuild_score_worm import (
     ADJUSTMENT_NOTE,
     KICKOFF_NOTE,
+    MAX_POINT_GAP,
     GameClock,
     WinModel,
     calibration_report,
@@ -371,6 +372,75 @@ class TestWinProbability:
         events = [event("2026-09-20T17:05:00Z", {"QB": 4.92})]
         rows = build_game_plays(GAME, TestBuildGamePlays.STARTERS, TestBuildGamePlays.GSIS, events, 309)
         assert rows[0]["note"] != KICKOFF_NOTE and rows[0]["home_win_prob"] is None
+
+
+def minute_clock(start, minutes, finished=True, halftime=None):
+    """A game with a play every wall-clock minute, one game minute each (none at halftime)."""
+    times, elapsed, played = [], [], 0
+    for m in range(minutes + 1):
+        if halftime and halftime[0] < m < halftime[1]:
+            continue
+        times.append(T(start) + pd.Timedelta(minutes=m))
+        elapsed.append(played * 60)
+        played += 1
+    return GameClock(times, elapsed, finished=finished)
+
+
+class TestQuietStretches:
+    """A point at least every MAX_POINT_GAP while the starters' clocks run."""
+
+    STARTERS = [starter("home", 1, "Brock Purdy", 4.0), starter("away", 2, "Ja'Marr Chase", 1.0)]
+
+    def build(self, clocks, events, games=("g", "g"), **kwargs):
+        model = WinModel([("home", games[0], 20.0), ("away", games[1], 5.0)], lineup_sd=10.0)
+        kwargs.setdefault("adjust", False)
+        return build_game_plays(GAME, self.STARTERS, TestBuildGamePlays.GSIS, events, 309,
+                                {"home": [games[0]], "away": [games[1]]}, clocks, model, **kwargs)
+
+    def minutes(self, rows, start="2026-09-20T17:00:00Z"):
+        return [(T(r["play_at"]) - T(start)) / pd.Timedelta(minutes=1) for r in rows]
+
+    def test_win_probability_slides_between_scores(self):
+        rows = self.build({"g": minute_clock("2026-09-20T17:00:00Z", 30, finished=False)},
+                          [event("2026-09-20T17:03:00Z", {"QB": 2.0}), event("2026-09-20T17:20:00Z", {"QB": 1.0})])
+        assert self.minutes(rows) == [0, 3, 8, 13, 18, 20, 25]  # 30 is not yet past
+        quiet = rows[2:5]
+        assert {(r["home_points"], r["note"], r["source"]) for r in quiet} == {(2.0, None, None)}
+        probs = [r["home_win_prob"] for r in rows[1:5]]
+        assert probs == sorted(probs, reverse=True) and probs[0] > probs[-1]
+        # The scoring play now helps, though the odds are below where the last score left them.
+        assert rows[5]["home_win_prob"] > rows[4]["home_win_prob"]
+        assert rows[5]["home_win_prob"] < rows[1]["home_win_prob"]
+        assert [r["seq"] for r in rows] == list(range(1, 8))
+
+    def test_nothing_while_the_clocks_stand_still(self):
+        # Halftime from minute 10 to 40, then Monday's game after Sunday's is over.
+        clocks = {"g": minute_clock("2026-09-20T17:00:00Z", 60, halftime=(10, 40)),
+                  "h": minute_clock("2026-09-22T00:00:00Z", 12, finished=False)}
+        rows = self.build(clocks, [event("2026-09-20T17:01:00Z", {"QB": 4.0})], games=("g", "h"))
+        assert self.minutes(rows)[:9] == [0, 1, 6, 11, 45, 50, 55, 60 + 0, 60 * 31 + 5]
+        assert rows[7]["home_progress"] == 1.0
+
+    def test_finished_week_ends_settled(self):
+        clocks = {"g": minute_clock("2026-09-20T17:00:00Z", 12)}
+        rows = self.build(clocks, [event("2026-09-20T17:03:00Z", {"QB": 4.0}),
+                                   event("2026-09-20T17:04:00Z", {"WR": 1.0})])
+        assert self.minutes(rows) == [0, 3, 4, 9, 12]
+        assert (rows[-1]["home_win_prob"], rows[-1]["home_progress"]) == (1.0, 1.0)
+
+    def test_never_past_the_latest_live_play(self):
+        clock = minute_clock("2026-09-20T17:00:00Z", 23, finished=False)
+        rows = self.build({"g": clock}, [event("2026-09-20T17:03:00Z", {"QB": 4.0})])
+        times = [T(r["play_at"]) for r in rows]
+        assert max(times) <= clock.times[-1]
+        assert max(b - a for a, b in zip(times, times[1:])) <= MAX_POINT_GAP
+
+    def test_none_without_a_win_model(self):
+        clocks = {"g": minute_clock("2026-09-20T17:00:00Z", 30)}
+        rows = build_game_plays(GAME, self.STARTERS, TestBuildGamePlays.GSIS,
+                                [event("2026-09-20T17:03:00Z", {"QB": 4.0})], 309,
+                                {"home": ["g"], "away": ["g"]}, clocks, adjust=False)
+        assert len(rows) == 1
 
 
 class TestCalibrationHelpers:

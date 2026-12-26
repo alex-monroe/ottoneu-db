@@ -14,6 +14,9 @@
  * a time axis the empty days would take up most of the chart and squash the
  * Sunday afternoon where the game is decided. Repeated identical totals are
  * dropped for the same reason — a scrape where nothing changed is not an over.
+ * The exception is a repeat that carries a win probability: while starters'
+ * games run on without a score, the scripts store a point every 5 minutes, so
+ * the win probability slides instead of dropping at the next scoring play.
  *
  * A rebuilt worm can also be drawn by **minutes played**: each team's score
  * against the share of its own lineup's game minutes that had elapsed
@@ -129,7 +132,8 @@ export function flipSnapshots(snapshots: ScoreSnapshot[]): ScoreSnapshot[] {
 
 /**
  * Snapshots → worm points: in time order, consecutive repeats dropped (the
- * first time a score was seen is when it happened), behind a 0–0 origin.
+ * first time a score was seen is when it happened) unless they carry a win
+ * probability of their own, behind a 0–0 origin.
  *
  * Returns [] when there are fewer than two distinct scores — a single snapshot
  * would draw one straight line from 0–0 to the current score, which says
@@ -155,11 +159,14 @@ export function buildWorm(snapshots: ScoreSnapshot[]): WormPoint[] {
       rightProgress: kickoff ? (kickoff.away_progress ?? null) : null,
     },
   ];
+  let scores = 0;
   for (const s of sorted) {
     const left = round2(s.home_points);
     const right = round2(s.away_points);
     const last = points[points.length - 1];
-    if (left === last.left && right === last.right) continue;
+    const repeat = left === last.left && right === last.right;
+    if (repeat && (s === kickoff || s.home_win_prob == null)) continue;
+    if (!repeat) scores += 1;
     points.push({
       at: s.scraped_at,
       left,
@@ -174,7 +181,7 @@ export function buildWorm(snapshots: ScoreSnapshot[]): WormPoint[] {
       rightProgress: s.away_progress ?? null,
     });
   }
-  return points.length >= 3 ? points : [];
+  return scores >= 2 ? points : [];
 }
 
 /** How many times the lead changed hands. A tie is not a lead, so it neither starts nor ends one. */
@@ -233,9 +240,9 @@ export function dayTicks(points: WormPoint[]): { index: number; label: string }[
 }
 
 const SOURCE_NOTE: Record<WormSource, string> = {
-  plays: "One point per scoring play, rebuilt from NFL play-by-play.",
+  plays: "One point per scoring play, and every 5 minutes of play without one, rebuilt from NFL play-by-play.",
   live:
-    "One point per scoring play, from live play-by-play; each NFL game is redrawn from nflverse once it is published, and the week is checked against Ottoneu's finals when it ends.",
+    "One point per scoring play, and every 5 minutes of play without one, from live play-by-play; each NFL game is redrawn from nflverse once it is published, and the week is checked against Ottoneu's finals when it ends.",
   scrapes:
     "One point per score update, read during game windows; rebuilt play by play once the week's games are final.",
 };

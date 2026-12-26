@@ -264,7 +264,9 @@ runs, where no starter has points yet, write nothing. A failed snapshot write
 is logged and never fails the scrape.
 
 `web/lib/score-worm.ts` (pure) turns those rows into the chart. It sorts by
-time, drops consecutive identical scores, and starts from a 0–0 origin. It
+time, drops consecutive identical scores (except the
+[quiet-stretch points](#win--the-worm-as-win-probability), which carry a win
+probability of their own), and starts from a 0–0 origin. It
 counts lead changes and each side's biggest lead, and labels the axis with the
 first snapshot of each day (ET). **The x-axis is the snapshot sequence, not
 clock time.** On a clock axis the empty Friday and Saturday would take up most
@@ -286,7 +288,8 @@ which in practice is every couple of hours; during the week the live worm
 `rebuild-score-worms.yml`) redraws it exactly from nflverse play-by-play. It
 scores every play with the league's rules, credits the points to that game's
 starters in `matchup_lineups`, and writes one `matchup_score_plays` row
-(migration 055) per play that moved either side's total. Each row carries the
+(migration 055) per play that moved either side's total, plus one per 5 minutes
+of play without a score. Each scoring row carries the
 play's wall-clock time and a note on who scored ("J. Chase +9.40"), which the
 chart's tooltip shows. `fetchScoreSnapshots` returns these rows whenever a game
 has any, and falls back to the live snapshots otherwise. The chart's footnote
@@ -382,8 +385,9 @@ Minutes played, and the cone) for games in progress, with no separate chart code
   (`adjust=False`), because Ottoneu's live totals are a moving figure too.
   `rebuilt_weeks` ignores any week that still has a `'cbs'` or `'espn'` row, so
   the daily rebuild redoes it from nflverse alone once it is over.
-- **The worm's last point is the last scoring play.** Between scores, the page's
-  live projection and score are newer than the chart.
+- **The worm's last point is at most about 5 minutes of play old**: the last
+  scoring play, or a quiet-stretch point after it. "Latest scoring play" on
+  the game page skips those (`liveTotalsOf`).
 - The footnote says "from live play-by-play" (`WormSource` `live`), and the
   Win % summary gives the current odds instead of a winner.
 - **Open pages refresh themselves.** While the loop's heartbeat in
@@ -539,6 +543,15 @@ The model (`WinModel` in `scripts/rebuild_score_worm.py`; one
 - **Each game gets a 0–0 `Kickoff` row** (seq 1, at the earliest starter's
   kickoff) holding the pre-game value. `buildWorm` moves that value onto the
   chart's origin and otherwise drops the row as a repeat of 0–0.
+- **Quiet stretches get points too.** When 5 minutes (`MAX_POINT_GAP`) pass
+  without a score while a starter's game clock is moving, `build_game_plays`
+  adds a row with the same totals and a NULL `note` and `source`. Without it, a
+  long scoreless spell showed up all at once at the next score, so a positive
+  play could look like a big drop. No row is added while every starter's clock
+  stands still (overnight, halftime, a delay); counting restarts at the next
+  play. Points come from the plays already fetched, never past the latest one,
+  so nothing is polled more often. A last row marks the end of the final game,
+  settling the odds, unless the adjustment row does.
 - **Checking it:** `just rebuild-score-worm --calibrate` scores every finished
   week with the spread fitted on the *other* weeks, and prints the Brier score
   at 0/25/50/75/90% of lineup minutes against a coin flip's 0.25, plus a
