@@ -7,6 +7,7 @@ import {
   buildMinutesWorm,
   buildWorm,
   minutesLabel,
+  playDotRadius,
   winSummary,
   dayTicks,
   flipSnapshots,
@@ -240,6 +241,20 @@ describe("win probability", () => {
     expect(points.map((p) => [p.left, p.right, p.winPct])).toEqual([
       [0, 0, 60], [0, 0, 57], [6, 0, 65], [6, 0, 61], [6, 8, 50],
     ]);
+  });
+
+  it("marks the scoring plays, sized by points, and nothing between them", () => {
+    const points = buildWorm([
+      wp("2026-09-13T17:00:00Z", 0, 0, 0.6, "Kickoff"),
+      wp("2026-09-13T17:05:00Z", 0, 0, 0.57),
+      wp("2026-09-13T17:08:00Z", 6, 0, 0.65, "J. Chase +6.00"),
+      wp("2026-09-13T17:13:00Z", 6, 0, 0.61),
+      wp("2026-09-13T17:15:00Z", 4, 1.5, 0.5, "J. Allen -2.00 · B. Hall +1.50"),
+      wp("2026-09-13T17:16:00Z", 5, 1.5, 1, "Adjustment to Ottoneu's final"),
+    ]);
+    expect(points.map((p) => p.playPoints)).toEqual([null, null, 6, null, 3.5, null]);
+    expect(playDotRadius(0.1)).toBeLessThan(playDotRadius(6));
+    expect(playDotRadius(30)).toBe(playDotRadius(10));
   });
 
   it("still needs two distinct scores", () => {

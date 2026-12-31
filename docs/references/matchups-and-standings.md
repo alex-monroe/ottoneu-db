@@ -543,6 +543,10 @@ The model (`WinModel` in `scripts/rebuild_score_worm.py`; one
 - **Each game gets a 0–0 `Kickoff` row** (seq 1, at the earliest starter's
   kickoff) holding the pre-game value. `buildWorm` moves that value onto the
   chart's origin and otherwise drops the row as a repeat of 0–0.
+- **Dots mark the scoring plays** (`playPoints` on each point, `playDotRadius`),
+  with area growing with the fantasy points moved, up to 10. The quiet-stretch
+  points below, the origin and the adjustment row have none. Scrubbing shows a
+  large solid dot on a play and a small hollow one between plays.
 - **Quiet stretches get points too.** When 5 minutes (`MAX_POINT_GAP`) pass
   without a score while a starter's game clock is moving, `build_game_plays`
   adds a row with the same totals and a NULL `note` and `source`. Without it, a

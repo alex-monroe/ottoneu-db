@@ -13,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { MinutesPoint, WormPoint, WormReading } from "@/lib/score-worm";
+import { playDotRadius, type MinutesPoint, type WormPoint, type WormReading } from "@/lib/score-worm";
 import {
   coneFrom,
   finalRanges,
@@ -29,8 +29,10 @@ import {
  * point's tooltip also says who scored. A rebuilt worm opens on the left team's
  * **win probability**, and can switch to the running totals by the clock or by
  * **minutes played** — each team's score against the share of its own lineup's
- * game minutes played. On a rebuilt worm's Clock and Minutes played views,
- * hovering (or dragging a finger to) a point shades each team's 80% "hurricane" cone from there to the
+ * game minutes played. On the win-probability line a dot marks each scoring
+ * play, bigger for more points; the points stored between scores have none. On
+ * a rebuilt worm's Clock and Minutes played views, hovering (or dragging a
+ * finger to) a point shades each team's 80% "hurricane" cone from there to the
  * end (lib/worm-cone.ts, computed here per hover). Everything else is computed on
  * the server (lib/score-worm.ts); this component only draws it.
  *
@@ -133,6 +135,38 @@ function WormTooltip({
         </div>
       )}
     </div>
+  );
+}
+
+interface WinDotProps {
+  cx?: number;
+  cy?: number;
+  index?: number;
+  payload?: WormPoint;
+}
+
+/** A dot on every scoring play, none on the points between them. */
+function winDot({ cx, cy, index, payload }: WinDotProps) {
+  if (cx == null || cy == null || payload?.playPoints == null) return <g key={index} />;
+  return (
+    <circle key={index} data-play="" cx={cx} cy={cy} r={playDotRadius(payload.playPoints)} fill={COLORS.left} />
+  );
+}
+
+/** The scrubbed point: ringed and larger on a scoring play, small and hollow between them. */
+function winActiveDot({ cx, cy, payload }: WinDotProps) {
+  if (cx == null || cy == null) return <g />;
+  return payload?.playPoints == null ? (
+    <circle cx={cx} cy={cy} r={3} fill="var(--raised)" stroke={COLORS.left} strokeWidth={1.5} />
+  ) : (
+    <circle
+      cx={cx}
+      cy={cy}
+      r={playDotRadius(payload.playPoints) + 2}
+      fill={COLORS.left}
+      stroke="var(--raised)"
+      strokeWidth={2}
+    />
   );
 }
 
@@ -370,9 +404,9 @@ export default function ScoreWorm({
                 dataKey="winPct"
                 type="linear"
                 stroke={COLORS.left}
-                strokeWidth={2}
-                dot={false}
-                activeDot={{ r: 4, stroke: "var(--raised)", strokeWidth: 2 }}
+                strokeWidth={1.5}
+                dot={winDot}
+                activeDot={winActiveDot}
                 isAnimationActive={false}
               />
             )}

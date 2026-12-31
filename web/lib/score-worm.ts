@@ -79,6 +79,12 @@ export interface WormPoint {
   label: string;
   /** Who scored on this play, for a rebuilt worm; null otherwise. */
   note: string | null;
+  /**
+   * Fantasy points the two sides gained or lost on this scoring play; null for
+   * a point that is not a play (the origin, a quiet stretch, a scrape, the
+   * closing adjustment). The Win % view marks plays with dots sized by it.
+   */
+  playPoints: number | null;
   /** The left side's win probability in percent (0–100); null when not stored. */
   winPct: number | null;
   /**
@@ -93,7 +99,7 @@ export interface WormPoint {
 
 /** What the tooltip reads off any point, whichever axis it is drawn on. */
 export type WormReading = Pick<WormPoint, "left" | "right" | "margin" | "label" | "note"> &
-  Partial<Pick<WormPoint, "winPct">>;
+  Partial<Pick<WormPoint, "winPct" | "playPoints">>;
 
 /**
  * One point of the minutes-played view: both sides' scores once each had
@@ -110,6 +116,9 @@ export interface MinutesPoint extends WormReading {
   leftRemaining: number | null;
   rightRemaining: number | null;
 }
+
+/** The note on a rebuilt week's closing correction row (scripts/rebuild_score_worm.py). */
+const ADJUSTMENT_NOTE = "Adjustment to Ottoneu's final";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
@@ -152,6 +161,7 @@ export function buildWorm(snapshots: ScoreSnapshot[]): WormPoint[] {
       margin: 0,
       label: wormTimeLabel(null),
       note: null,
+      playPoints: null,
       winPct: toPct(kickoff?.home_win_prob),
       leftRemaining: kickoff?.home_proj_remaining ?? null,
       rightRemaining: kickoff?.away_proj_remaining ?? null,
@@ -174,6 +184,10 @@ export function buildWorm(snapshots: ScoreSnapshot[]): WormPoint[] {
       margin: round2(left - right),
       label: wormTimeLabel(s.scraped_at),
       note: s.note ?? null,
+      playPoints:
+        s.note && s.note !== ADJUSTMENT_NOTE
+          ? round2(Math.abs(left - last.left) + Math.abs(right - last.right))
+          : null,
       winPct: toPct(s.home_win_prob),
       leftRemaining: s.home_proj_remaining ?? null,
       rightRemaining: s.away_proj_remaining ?? null,
@@ -182,6 +196,15 @@ export function buildWorm(snapshots: ScoreSnapshot[]): WormPoint[] {
     });
   }
   return scores >= 2 ? points : [];
+}
+
+/**
+ * A scoring play's dot radius on the Win % view: area grows with the points it
+ * moved, so a touchdown stands out from a short gain, and
+ * the smallest stay apart on a phone. Capped at 10 points.
+ */
+export function playDotRadius(playPoints: number): number {
+  return round2(1.5 + 3 * Math.sqrt(Math.min(playPoints, 10) / 10));
 }
 
 /** How many times the lead changed hands. A tie is not a lead, so it neither starts nor ends one. */
@@ -341,7 +364,7 @@ export function buildMinutesWorm(snapshots: ScoreSnapshot[]): MinutesPoint[] {
 }
 
 const WIN_NOTE =
-  "Win probability blends each side's points so far with its starters' kickoff projections for their remaining minutes.";
+  "Win probability blends each side's points so far with its starters' kickoff projections for their remaining minutes. Each dot is a scoring play; bigger dots moved more points.";
 
 /**
  * "Pre-game: Alpha 58%. Beta won after falling to 12% (Sun 4:30 PM)." — the
