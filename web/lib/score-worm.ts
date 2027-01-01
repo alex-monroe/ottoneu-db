@@ -30,7 +30,9 @@
  * scripts/rebuild_score_worm.py; this module only orients and summarises it.
  */
 
+import { WORM_LINEUP_SD } from "./config";
 import { LEAGUE_TZ } from "./nfl-week";
+import { normalCdf } from "./playoff-odds";
 
 /** One stored snapshot, home and away as Ottoneu has them. */
 export interface ScoreSnapshot {
@@ -79,6 +81,14 @@ export interface WormPoint {
   label: string;
   /** Who scored on this play, for a rebuilt worm; null otherwise. */
   note: string | null;
+  /**
+   * Fantasy points the two sides gained or lost on this scoring play; null for
+   * a point that is not a play (the origin, a quiet stretch, a scrape, the
+   * closing adjustment). The Win % view marks plays with dots sized by it.
+   */
+  playPoints: number | null;
+  /** Set on the game's few biggest win-probability swings (`flagSwings`). */
+  flag?: SwingFlag;
   /** The left side's win probability in percent (0–100); null when not stored. */
   winPct: number | null;
   /**
@@ -91,9 +101,17 @@ export interface WormPoint {
   rightProgress: number | null;
 }
 
+/** A flag on a play that swung the win probability. */
+export interface SwingFlag {
+  /** What the play did to the left side's win probability, in percentage points. */
+  swing: number;
+  /** 0 normally; higher when flags sit close together, so each pole is taller than the last. */
+  lane: number;
+}
+
 /** What the tooltip reads off any point, whichever axis it is drawn on. */
 export type WormReading = Pick<WormPoint, "left" | "right" | "margin" | "label" | "note"> &
-  Partial<Pick<WormPoint, "winPct">>;
+  Partial<Pick<WormPoint, "winPct" | "playPoints" | "flag">>;
 
 /**
  * One point of the minutes-played view: both sides' scores once each had
@@ -110,6 +128,9 @@ export interface MinutesPoint extends WormReading {
   leftRemaining: number | null;
   rightRemaining: number | null;
 }
+
+/** The note on a rebuilt week's closing correction row (scripts/rebuild_score_worm.py). */
+const ADJUSTMENT_NOTE = "Adjustment to Ottoneu's final";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
@@ -152,6 +173,7 @@ export function buildWorm(snapshots: ScoreSnapshot[]): WormPoint[] {
       margin: 0,
       label: wormTimeLabel(null),
       note: null,
+      playPoints: null,
       winPct: toPct(kickoff?.home_win_prob),
       leftRemaining: kickoff?.home_proj_remaining ?? null,
       rightRemaining: kickoff?.away_proj_remaining ?? null,
@@ -174,6 +196,10 @@ export function buildWorm(snapshots: ScoreSnapshot[]): WormPoint[] {
       margin: round2(left - right),
       label: wormTimeLabel(s.scraped_at),
       note: s.note ?? null,
+      playPoints:
+        s.note && s.note !== ADJUSTMENT_NOTE
+          ? round2(Math.abs(left - last.left) + Math.abs(right - last.right))
+          : null,
       winPct: toPct(s.home_win_prob),
       leftRemaining: s.home_proj_remaining ?? null,
       rightRemaining: s.away_proj_remaining ?? null,
@@ -182,6 +208,63 @@ export function buildWorm(snapshots: ScoreSnapshot[]): WormPoint[] {
     });
   }
   return scores >= 2 ? points : [];
+}
+
+/**
+ * A scoring play's dot radius on the Win % view: area grows with the points it
+ * moved, so a touchdown stands out from a short gain, and
+ * the smallest stay apart on a phone. Capped at 10 points.
+ */
+export function playDotRadius(playPoints: number): number {
+  return round2(1.5 + 3 * Math.sqrt(Math.min(playPoints, 10) / 10));
+}
+
+/**
+ * Flags: a game's biggest swings, at most MAX_FLAGS, each at least
+ * MIN_FLAG_SWING percentage points. Calibrated on the 94 games of 2026 weeks
+ * 1–17: 2.3 flags a game on average, 2 or 3 in 73 of them, none in 14
+ * (mostly blowouts). A minimum alone gave anywhere from 0 to over 20.
+ */
+export const MAX_FLAGS = 3;
+export const MIN_FLAG_SWING = 8;
+/** Flags closer than this share of the chart's width get separate lanes. */
+const FLAG_SPACING = 0.04;
+
+/**
+ * What a play alone did to the left side's win probability, in percentage
+ * points: the stored value after it, less the same model's value at the same
+ * game clocks without its points. Differencing neighbouring points instead
+ * would also count the projections that ran down since the last one. Null for
+ * a point that is not a play or lacks what the model needs.
+ */
+export function playSwing(previous: WormPoint, p: WormPoint): number | null {
+  if (p.playPoints == null || p.winPct == null || p.leftRemaining == null || p.rightRemaining == null) return null;
+  const unplayed = [p.leftProgress, p.rightProgress].reduce<number>((sum, s) => sum + (s == null ? 0 : 1 - s), 0);
+  const expected = previous.margin + p.leftRemaining - p.rightRemaining;
+  const without =
+    unplayed > 1e-9
+      ? normalCdf(expected / (WORM_LINEUP_SD * Math.sqrt(unplayed)))
+      : expected >= 0.005 ? 1 : expected <= -0.005 ? 0 : 0.5;
+  return Math.round((p.winPct - without * 100) * 10) / 10;
+}
+
+/** The points, with a flag on each of the game's biggest swings. */
+export function flagSwings(points: WormPoint[]): WormPoint[] {
+  const biggest = points
+    .map((p, i) => ({ i, swing: i === 0 ? null : playSwing(points[i - 1], p) }))
+    .filter((s): s is { i: number; swing: number } => s.swing !== null && Math.abs(s.swing) >= MIN_FLAG_SWING)
+    .sort((a, b) => Math.abs(b.swing) - Math.abs(a.swing))
+    .slice(0, MAX_FLAGS)
+    .sort((a, b) => a.i - b.i);
+  const flags = new Map<number, SwingFlag>();
+  let previous: { i: number; lane: number } | null = null;
+  for (const { i, swing } of biggest) {
+    const close: boolean = previous !== null && i - previous.i < FLAG_SPACING * points.length;
+    const lane: number = close ? previous!.lane + 1 : 0;
+    flags.set(i, { swing, lane });
+    previous = { i, lane };
+  }
+  return points.map((p, i) => (flags.has(i) ? { ...p, flag: flags.get(i) } : p));
 }
 
 /** How many times the lead changed hands. A tie is not a lead, so it neither starts nor ends one. */
@@ -341,7 +424,9 @@ export function buildMinutesWorm(snapshots: ScoreSnapshot[]): MinutesPoint[] {
 }
 
 const WIN_NOTE =
-  "Win probability blends each side's points so far with its starters' kickoff projections for their remaining minutes.";
+  "Win probability blends each side's points so far with its starters' kickoff projections for their remaining minutes. Each dot is a scoring play; bigger dots moved more points.";
+
+const FLAG_NOTE = "Flags mark the biggest swings, in the color of the team they helped.";
 
 /**
  * "Pre-game: Alpha 58%. Beta won after falling to 12% (Sun 4:30 PM)." — the
@@ -383,7 +468,8 @@ export function winSummary(
         : `${winner} won after falling to ${lowPct < 1 ? "<1" : lowPct}% (${low.label})`,
     );
   }
-  return `${parts.join(". ")}. ${WIN_NOTE}`;
+  const flagged = points.some((p) => p.flag) ? ` ${FLAG_NOTE}` : "";
+  return `${parts.join(". ")}. ${WIN_NOTE}${flagged}`;
 }
 
 export interface WormChart {
@@ -408,7 +494,7 @@ export function wormChart(
   rightName: string,
   source: WormSource = "scrapes",
 ): WormChart | null {
-  const points = buildWorm(snapshots);
+  const points = flagSwings(buildWorm(snapshots));
   if (points.length === 0) return null;
   const last = points[points.length - 1];
   const minutesPoints = buildMinutesWorm(snapshots);

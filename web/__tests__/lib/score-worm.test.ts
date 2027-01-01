@@ -7,8 +7,11 @@ import {
   buildMinutesWorm,
   buildWorm,
   minutesLabel,
+  playDotRadius,
+  playSwing,
   winSummary,
   dayTicks,
+  flagSwings,
   flipSnapshots,
   leadChanges,
   wormChart,
@@ -194,6 +197,59 @@ describe("buildMinutesWorm", () => {
   });
 });
 
+describe("swing flags", () => {
+  // Level projections, so the win probability follows the margin alone.
+  const at = (minute: number, home: number, away: number, progress: number, win: number, note?: string) => ({
+    ...play(`2026-09-13T17:${String(minute).padStart(2, "0")}:00Z`, home, away, progress, progress),
+    home_win_prob: win,
+    home_proj_remaining: 100 * (1 - progress),
+    away_proj_remaining: 100 * (1 - progress),
+    note: note ?? null,
+  });
+  const GAME = [
+    at(0, 0, 0, 0, 0.5, "Kickoff"),
+    at(1, 7, 0, 0, 0.5963, "A +7.00"), // +9.6
+    at(2, 8, 0, 0, 0.6097, "A +1.00"), // +1.3
+    at(3, 8, 20, 0, 0.338, "B +20.00"), // −27.2
+    at(4, 20, 20, 0, 0.5, "A +12.00"), // +16.2
+    at(5, 20, 35, 0, 0.3007, "B +15.00"), // −19.9
+  ];
+
+  it("marks the three biggest, signed for the left side", () => {
+    const flags = flagSwings(buildWorm(GAME)).map((p) => p.flag?.swing ?? null);
+    expect(flags).toEqual([null, null, null, -27.2, 16.2, -19.9]);
+  });
+
+  it("flips with the sides", () => {
+    const flags = flagSwings(buildWorm(flipSnapshots(GAME))).map((p) => p.flag?.swing ?? null);
+    expect(flags).toEqual([null, null, null, 27.2, -16.2, 19.9]);
+  });
+
+  it("does not flag small swings to fill the quota", () => {
+    expect(flagSwings(buildWorm(GAME.slice(0, 3))).filter((p) => p.flag)).toHaveLength(1);
+  });
+
+  it("credits a play with its own points, not the clock that ran before it", () => {
+    // Away's projection ran off without a score: level odds became a home edge
+    // before away's 10 points. The raw line barely moves; the play did.
+    const before = at(1, 10, 10, 0.5, 0.5, "A +10.00");
+    const after = { ...at(9, 10, 20, 0.5, 0.5, "B +10.00"), away_proj_remaining: 40 };
+    const [, a, b] = buildWorm([at(0, 0, 0, 0, 0.5, "Kickoff"), before, after]);
+    expect(b.winPct! - a.winPct!).toBe(0);
+    expect(playSwing(a, b)).toBeLessThan(-15);
+  });
+
+  it("staggers flags that would overlap", () => {
+    const quiet = Array.from({ length: 50 }, (_, i) => at(6 + i, 20, 35, 0, 0.3007));
+    const lanes = flagSwings(buildWorm([...GAME, ...quiet])).flatMap((p) => (p.flag ? [p.flag.lane] : []));
+    expect(lanes).toEqual([0, 1, 2]);
+  });
+
+  it("needs a stored win model", () => {
+    expect(flagSwings(buildWorm(WEEK)).some((p) => p.flag)).toBe(false);
+  });
+});
+
 describe("wormChart minutes view", () => {
   it("is offered for rebuilt plays, with its own summary", () => {
     const chart = wormChart(LOPSIDED, "Alpha", "Beta", "plays")!;
@@ -240,6 +296,20 @@ describe("win probability", () => {
     expect(points.map((p) => [p.left, p.right, p.winPct])).toEqual([
       [0, 0, 60], [0, 0, 57], [6, 0, 65], [6, 0, 61], [6, 8, 50],
     ]);
+  });
+
+  it("marks the scoring plays, sized by points, and nothing between them", () => {
+    const points = buildWorm([
+      wp("2026-09-13T17:00:00Z", 0, 0, 0.6, "Kickoff"),
+      wp("2026-09-13T17:05:00Z", 0, 0, 0.57),
+      wp("2026-09-13T17:08:00Z", 6, 0, 0.65, "J. Chase +6.00"),
+      wp("2026-09-13T17:13:00Z", 6, 0, 0.61),
+      wp("2026-09-13T17:15:00Z", 4, 1.5, 0.5, "J. Allen -2.00 · B. Hall +1.50"),
+      wp("2026-09-13T17:16:00Z", 5, 1.5, 1, "Adjustment to Ottoneu's final"),
+    ]);
+    expect(points.map((p) => p.playPoints)).toEqual([null, null, 6, null, 3.5, null]);
+    expect(playDotRadius(0.1)).toBeLessThan(playDotRadius(6));
+    expect(playDotRadius(30)).toBe(playDotRadius(10));
   });
 
   it("still needs two distinct scores", () => {
