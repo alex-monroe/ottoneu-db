@@ -269,7 +269,7 @@ function gameParams(
 }
 
 /** Standard normal CDF (Abramowitz & Stegun 7.1.26 via erf; error < 1.5e-7). */
-function normalCdf(x: number): number {
+export function normalCdf(x: number): number {
   const z = Math.abs(x) / Math.SQRT2;
   const t = 1 / (1 + 0.3275911 * z);
   const poly =

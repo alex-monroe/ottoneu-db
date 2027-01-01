@@ -547,6 +547,13 @@ The model (`WinModel` in `scripts/rebuild_score_worm.py`; one
   with area growing with the fantasy points moved, up to 10. The quiet-stretch
   points below, the origin and the adjustment row have none. Scrubbing shows a
   large solid dot on a play and a small hollow one between plays.
+- **Flags mark the biggest swings** (`flagSwings`): at most `MAX_FLAGS` (3) a
+  game, each at least `MIN_FLAG_SWING` (8) percentage points, in the color of
+  the team helped. A swing is what the play alone did: the stored value after
+  it less the same model's value at the same clocks without its points, so
+  weeks without quiet-stretch points are measured fairly too. Over the 94 games
+  of 2026 weeks 1–17 that is 2.3 flags a game, 2 or 3 in 73 games and none in
+  14. During a live week a bigger swing later replaces the smallest flag.
 - **Quiet stretches get points too.** When 5 minutes (`MAX_POINT_GAP`) pass
   without a score while a starter's game clock is moving, `build_game_plays`
   adds a row with the same totals and a NULL `note` and `source`. Without it, a

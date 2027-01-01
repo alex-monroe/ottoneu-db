@@ -30,8 +30,9 @@ import {
  * **win probability**, and can switch to the running totals by the clock or by
  * **minutes played** — each team's score against the share of its own lineup's
  * game minutes played. On the win-probability line a dot marks each scoring
- * play, bigger for more points; the points stored between scores have none. On
- * a rebuilt worm's Clock and Minutes played views, hovering (or dragging a
+ * play, bigger for more points; the points stored between scores have none.
+ * Little flags mark the game's biggest swings (three at most). On a rebuilt
+ * worm's Clock and Minutes played views, hovering (or dragging a
  * finger to) a point shades each team's 80% "hurricane" cone from there to the
  * end (lib/worm-cone.ts, computed here per hover). Everything else is computed on
  * the server (lib/score-worm.ts); this component only draws it.
@@ -153,6 +154,26 @@ function winDot({ cx, cy, index, payload }: WinDotProps) {
   );
 }
 
+const FLAG_POLE = 22;
+
+/**
+ * A pennant on a big swing, in the color of the team it helped. It points the
+ * way the line jumped, clear of the jump itself: up for a rise, down for a fall
+ * (unless the fall ended too near the axis to fit one).
+ */
+function winFlag({ cx, cy, index, payload }: WinDotProps) {
+  if (cx == null || cy == null || !payload?.flag) return <g key={index} />;
+  const { swing, lane } = payload.flag;
+  const way = swing < 0 && (payload.winPct ?? 0) >= 12 ? 1 : -1;
+  const tip = cy + way * (FLAG_POLE + lane * 12);
+  return (
+    <g key={index} data-flag="" stroke={COLORS[swing > 0 ? "left" : "right"]} fill={COLORS[swing > 0 ? "left" : "right"]}>
+      <line x1={cx} y1={cy} x2={cx} y2={tip} strokeWidth={1.25} />
+      <path d={`M${cx},${tip} l9,${-way * 4.5} l-9,${-way * 4.5} z`} strokeWidth={1} strokeLinejoin="round" />
+    </g>
+  );
+}
+
 /** The scrubbed point: ringed and larger on a scoring play, small and hollow between them. */
 function winActiveDot({ cx, cy, payload }: WinDotProps) {
   if (cx == null || cy == null) return <g />;
@@ -168,6 +189,11 @@ function winActiveDot({ cx, cy, payload }: WinDotProps) {
       strokeWidth={2}
     />
   );
+}
+
+/** "Big swing: Alpha +39% win chance". */
+function swingLabel(swing: number, left: string, right: string) {
+  return `Big swing: ${swing > 0 ? left : right} +${Math.round(Math.abs(swing))}% win chance`;
 }
 
 function WinTooltip({
@@ -195,6 +221,7 @@ function WinTooltip({
         </p>
       ))}
       {p.note && <p className="mt-1 max-w-[16rem] text-ink-muted">{p.note}</p>}
+      {p.flag && <p className="mt-1 font-semibold text-ink">{swingLabel(p.flag.swing, left, right)}</p>}
       <p className="mt-1 tabular-nums text-ink-subtle">
         Score {p.left.toFixed(2)}–{p.right.toFixed(2)}
       </p>
@@ -233,6 +260,7 @@ export default function ScoreWorm({
   const view: View = available.some(({ key }) => key === chosen) ? chosen : available[0].key;
   const byMinutes = view === "minutes" && minutes !== null;
   const byWin = view === "win" && win !== null;
+  const flagged = byWin && points.some((p) => p.flag);
   const minutesCone = useMemo(() => (minutes ? minutesConePoints(minutes.points) : null), [minutes]);
   // The cone follows the view: clock points, or minutes points (x = share played).
   const conePoints: ConeFields[] | null =
@@ -323,7 +351,8 @@ export default function ScoreWorm({
           <ComposedChart
             data={byMinutes ? minutesData : clockData}
             // "100%" needs the full axis width; scores leave room to spare.
-            margin={{ top: 8, right: 8, bottom: 0, left: byWin ? 0 : -8 }}
+            // Flags stand above 100% and to the right of the last play.
+            margin={{ top: flagged ? 26 : 8, right: flagged ? 12 : 8, bottom: 0, left: byWin ? 0 : -8 }}
             onMouseMove={trackHover}
             onTouchMove={trackHover}
             onMouseLeave={() => setHover(null)}
@@ -410,6 +439,18 @@ export default function ScoreWorm({
                 isAnimationActive={false}
               />
             )}
+            {byWin && (
+              // Its own invisible line, so flags sit on top of every dot.
+              <Line
+                dataKey="winPct"
+                type="linear"
+                stroke="none"
+                dot={winFlag}
+                activeDot={false}
+                tooltipType="none"
+                isAnimationActive={false}
+              />
+            )}
             {!byWin && (["left", "right"] as const).map((key) => (
               <Line
                 key={key}
@@ -454,7 +495,10 @@ export default function ScoreWorm({
           <tbody>
             {shown.map((p, i) => (
               <tr key={i}>
-                <td>{p.label}</td>
+                <td>
+                  {p.label}
+                  {byWin && p.flag && ` (${swingLabel(p.flag.swing, left.name, right.name)})`}
+                </td>
                 <td>{byWin && p.winPct != null ? `${Math.round(p.winPct)}%` : p.left.toFixed(2)}</td>
                 <td>{byWin && p.winPct != null ? `${Math.round(100 - p.winPct)}%` : p.right.toFixed(2)}</td>
               </tr>
