@@ -8,6 +8,7 @@ import pytest
 
 from scripts.kicker_volume.dataset import assign_kickers, offense_epa
 from scripts.kicker_volume.mixed import MixedModel
+from scripts.kicker_volume.venue import road_test
 
 
 @pytest.fixture(scope="module")
@@ -53,3 +54,24 @@ def test_game_without_a_kick_takes_the_teams_previous_kicker():
         "game_id": ["g1"], "posteam": "KC", "play_id": 1, "field_goal_attempt": 1,
         "extra_point_attempt": 0, "kicker_player_id": "K1", "kicker_player_name": "A.Kicker"})
     assert assign_kickers(plays, base).kicker_player_id.tolist() == ["K1", "K1"]
+
+
+def test_road_test_ignores_home_field_and_team_quality():
+    """Dome teams that kick more, and more at home, must not look like a roof effect."""
+    rng = np.random.default_rng(5)
+    rows = []
+    for team in range(40):
+        dome_team = team < 12
+        for game in range(200):
+            home = game % 2
+            stadium = team if home else int(rng.integers(0, 40))
+            indoor = float(stadium < 12)
+            y = 70 + 15 * dome_team + 10 * home * dome_team + 4 * indoor + rng.normal(0, 10)
+            rows.append({"team_season": team, "home": home, "stadium_id": stadium,
+                         "indoor": indoor, "opp_def": rng.normal(), "fg_yards": y})
+    d = pd.DataFrame(rows)
+    naive = d[d.indoor == 1].fg_yards.mean() - d[d.indoor == 0].fg_yards.mean()
+    got = road_test(d, ["fg_yards"]).loc["fg_yards"]
+    assert naive > 10
+    assert got.effect == pytest.approx(4, abs=1.2)
+    assert got.lo < 4 < got.hi

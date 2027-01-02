@@ -268,6 +268,10 @@ keeper-backtest *args:
 kicker-volume *args:
     {{python}} -m scripts.kicker_volume.study {{args}}
 
+# Kicker volume study, part 2: indoor vs outdoor games
+kicker-volume-venue *args:
+    {{python}} -m scripts.kicker_volume.venue {{args}}
+
 # Fit the keeper outlook and write keeper_outlook (current season; --backfill for history, --dry-run)
 keeper-publish *args:
     {{python}} -m scripts.keeper_value.publish {{args}}

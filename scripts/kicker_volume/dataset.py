@@ -29,7 +29,7 @@ MAX_YARDLINE = 55
 COLS = [
     "game_id", "play_id", "season", "week", "season_type", "home_team", "away_team",
     "posteam", "defteam", "home_coach", "away_coach", "play_type", "down", "ydstogo",
-    "yardline_100", "field_goal_attempt", "extra_point_attempt", "kick_distance",
+    "yardline_100", "field_goal_attempt", "field_goal_result", "extra_point_attempt", "kick_distance",
     "kicker_player_id", "kicker_player_name", "epa", "pass_attempt", "rush_attempt",
     "qb_dropback", "two_point_attempt", "score_differential", "half_seconds_remaining",
     "game_seconds_remaining", "qtr", "fixed_drive", "fixed_drive_result", "roof", "temp", "wind",
@@ -63,7 +63,7 @@ def load_pbp(cache: Path) -> pd.DataFrame:
     return pbp
 
 
-def expected_kick_yards(pbp: pd.DataFrame) -> pd.DataFrame:
+def expected_kick_yards(pbp: pd.DataFrame, inputs: list[str] = SITUATION) -> pd.DataFrame:
     """Every 4th down in range, with the cross-fitted chance a typical team kicks.
 
     The model sees the situation, never the team, coach or kicker; folds are whole
@@ -75,7 +75,7 @@ def expected_kick_yards(pbp: pd.DataFrame) -> pd.DataFrame:
         & pbp.play_type.isin(["field_goal", "punt", "pass", "run"])
     ].copy()
     y = (fourth.field_goal_attempt == 1).astype(int).to_numpy()
-    x = fourth[SITUATION].astype(float).to_numpy()
+    x = fourth[inputs].astype(float).to_numpy()
     p = np.zeros(len(fourth))
     for train, test in GroupKFold(10).split(x, y, fourth.game_id):
         model = HistGradientBoostingClassifier(

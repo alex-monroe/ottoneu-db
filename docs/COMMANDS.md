@@ -164,6 +164,7 @@ just keeper-publish [--backfill] [--seasons ...] [--dry-run]
                                                     # Fit and write keeper_outlook (weekly via update-keeper-outlook.yml)
 just kicker-volume [--simulate REPS --scenario 0-4]
                                                     # Study: is field goal volume the coach, offense or kicker (docs/exec-plans/kicker-volume-study.md)
+just kicker-volume-venue                            # Same study, part 2: indoor vs outdoor games
 # nflverse weekly files are cached under .cache/keeper_value/ (override with OTTONEU_KEEPER_CACHE).
 just trade-exchange [--rebuild-outlooks] [--outlooks db|cache] [--output docs/generated/trade-exchange-rate.md]
                                                     # Keeper $ per this-season $ from trades (docs/references/trade-exchange-rate.md); read-only

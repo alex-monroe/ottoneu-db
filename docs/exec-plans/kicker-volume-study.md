@@ -154,3 +154,111 @@ kicker's total means *unresolved*, not zero.
 - Defense control, era splits and leave-out checks were added after the first results.
 - The first run's optimiser stopped early on some fits (an SD of 0 with p = 0.03). It was
   given exact gradients and everything was rerun; the main estimates did not move.
+
+# Part 2: indoor against outdoor
+
+## Plan (written 2027-01-01, before any result was computed)
+
+**Question.** Does playing indoors change how many field goal yards a team attempts in
+that game?
+
+**Definitions.** *Indoor* = fixed dome or retractable roof closed. *Outdoor* = no roof
+or roof open. Neutral-site games are excluded. 2006-2025; 2026 (partial) is a final check.
+
+**Outcomes.** Primary: attempted FG yards per team-game. Secondary: attempts,
+opportunity and decision yards. Part 1's decision model was told the roof and weather,
+which would hide this effect, so here it is refitted without them.
+
+**Tests.** The comparison is tricky because dome teams play half their games indoors:
+"indoor" is mixed up with home field and with who those teams are.
+
+1. *Road games (primary).* Each visiting team against itself in the same season, indoor
+   road games against outdoor ones, controlling for the host's defense. No home-field or
+   own-stadium confounding. Errors clustered by stadium, because roof belongs to the
+   stadium; plus a permutation test that shuffles roof status across stadiums.
+2. *All games.* Mixed model with coach, kicker, team-season, opponent-season and stadium
+   effects.
+3. *Retractable roofs.* Open against closed in the same stadium.
+4. *Moves.* Home games of franchises that changed between indoor and outdoor.
+5. *Why.* Outdoor games by wind and temperature, and kick rate by field position. If roofs
+   matter only by removing weather, indoor should look like a calm, mild day outdoors.
+
+**Decision rule.** Indoor "matters" if test 1 is significant (p < 0.05, both clustered and
+permutation) and test 2 agrees in sign and significance.
+
+## Results (2027-01-01)
+
+Reproduce with `just kicker-volume-venue`. 10,270 team-games: 2,742 indoor, 7,528 outdoor.
+
+**Answer.** Yes, by the rule above. The same team attempts about **4 more field goal yards
+in an indoor road game** than in an outdoor one (+4.3 on 71, or 6%). The reason is
+willingness to try long kicks, not more chances.
+
+### Main tests: indoor minus outdoor, per team-game
+
+| Outcome | Road games, team against itself | p | permutation p | All games, mixed model | p |
+|---|---|---|---|---|---|
+| **Attempted FG yards** | **+4.3** (0.6 to 8.0) | 0.023 | 0.018 | **+4.7** (2.1 to 7.3) | <0.001 |
+| Attempts | +0.07 (-0.03 to 0.16) | 0.16 | 0.20 | +0.07 (0.01 to 0.13) | 0.02 |
+| Opportunity yards | -0.4 (-3.4 to 2.6) | 0.79 | 0.60 | -0.9 (-3.0 to 1.1) | 0.37 |
+| Decision yards | +3.8 (2.2 to 5.4) | <0.001 | 0.001 | +3.6 (2.0 to 5.1) | <0.001 |
+| of which 51+ yards | +3.0 (2.0 to 4.1) | <0.001 | 0.001 | +3.0 (2.0 to 4.0) | <0.001 |
+| Made FG yards | +4.8 (1.4 to 8.3) | 0.007 | | +5.1 (2.6 to 7.6) | <0.001 |
+
+### Why: long kicks
+
+| Kick length on 4th down | Kicked, indoor | Kicked, outdoor | Made, indoor | Made, outdoor |
+|---|---|---|---|---|
+| Under 40 | 76% | 78% | 94% | 94% |
+| 40-45 | 84% | 80% | 83% | 80% |
+| 46-50 | 76% | 74% | 75% | 71% |
+| **51-55** | **62%** | **46%** | 71% | 64% |
+| 56-60 | 12% | 7% | 66% | 58% |
+
+### Roof or weather?
+
+Mostly weather. Against a calm, mild outdoor game (wind under 8 mph, 50 F or warmer):
+
+| Condition | Attempted yards | p | Decision yards | p |
+|---|---|---|---|---|
+| Indoor | +1.9 | 0.10 | +2.1 | 0.001 |
+| Wind 8-14 mph | -0.6 | 0.70 | -1.1 | 0.08 |
+| Wind 15+ mph | -4.0 | 0.01 | -5.3 | <0.001 |
+| 35-49 F | -3.4 | 0.003 | -3.2 | <0.001 |
+| Below 35 F | -6.7 | 0.008 | -10.5 | <0.001 |
+
+Wind and cold effects add. A roof is worth about 2 yards over good weather, and 6 to 13
+over windy or cold weather.
+
+### Size
+
+One game's total has a noise SD of about 51 yards, so the roof explains well under 1% of
+game-to-game variation. Over a season, a team with an indoor home plays about 8
+more indoor games (10.3 against 2.1) than one with an outdoor home, worth about 35 to 40
+yards (3%). That is
+about half of one SD of the coach effect in Part 1.
+
+### Robustness
+
+- Leaving out any one indoor stadium keeps the road effect between 3.3 and 5.1, always
+  p < 0.05. Leaving out Denver gives 4.8 (p = 0.01).
+- By era the total is +5.2 (p = 0.02) in 2006-2015 and +3.4 (p = 0.22) in 2016-2025. The
+  decision effect holds in both (4.6 and 3.1, p <= 0.001).
+- 2026 (partial) gives +2.9 with an interval of -19 to 25: no information either way.
+
+### Weaker tests
+
+- *Retractable roofs*: closed beats open by 9.3 yards (1.5 to 17.1, p = 0.02), but all of it
+  is opportunity and none is decision (+0.1). That is not the pattern found elsewhere. It
+  fits roofs being opened only in good weather, when kicking is no harder; the extra
+  opportunity is probably chance, from only 120 open-roof games.
+- *Moves*: five franchises changed venue type. Three kicked more at home when indoors, two
+  less, with swings of 10 to 49 yards a game. Too noisy to count for or against.
+
+### Limits
+
+- Roof belongs to the stadium, so the real sample is 15 indoor stadiums, not 2,742 games.
+  The clustered errors and permutation test account for this.
+- Weather readings are missing for about 6% of outdoor games; those are left out of the
+  weather table only.
+- Weather bands were set before seeing results but not in the written plan.
