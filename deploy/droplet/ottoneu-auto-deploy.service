@@ -1,0 +1,15 @@
+# Keeps ~/ottoneu-db on origin/main, except while the live worm is running.
+# Started every five minutes by ottoneu-auto-deploy.timer.
+[Unit]
+Description=Pull ottoneu-db main onto the droplet
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+WorkingDirectory=/home/deploy/ottoneu-db
+# run-checked.sh reports each run to Healthchecks (check `auto-deploy`).
+ExecStart=/home/deploy/ottoneu-db/deploy/droplet/run-checked.sh auto-deploy /home/deploy/ottoneu-db/deploy/droplet/auto-deploy.sh
+TimeoutStartSec=10min
+Nice=10

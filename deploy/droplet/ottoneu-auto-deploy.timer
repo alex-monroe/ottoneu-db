@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy new commits on main every five minutes
+
+# On the half minute: the live worm's idle check runs at :00 and would look busy.
+[Timer]
+OnCalendar=*:3/5:30
+AccuracySec=5s
+Unit=ottoneu-auto-deploy.service
+
+[Install]
+WantedBy=timers.target
