@@ -71,3 +71,10 @@ What to do instead:
   ```
 - Before merging any PR in a series, **confirm its base is `main`** (`gh pr view
   <n> --json baseRefName`).
+
+## Merging to main deploys it
+
+Vercel deploys the site, and the DigitalOcean droplet (live score worm, Post
+Auctions) pulls `main` within about five minutes, or once the live worm stops if
+games are on. Changed systemd units still need installing by hand. See
+[deploy/droplet/README.md](../deploy/droplet/README.md#auto-deploy).

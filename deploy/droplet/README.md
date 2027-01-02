@@ -39,6 +39,28 @@ It checks `https://db.rosterloom.com` end to end: Auth's health endpoint and a
 PostgREST request. The stack itself runs under Docker Compose in `~/supabase`;
 see [deploy/supabase/README.md](../supabase/README.md).
 
+## Auto-deploy
+
+`ottoneu-auto-deploy.timer` runs `auto-deploy.sh` every five minutes: it
+fast-forwards `~/ottoneu-db` to `origin/main`, so a merged PR is live here within
+about five minutes. Nothing is restarted, because every job is a fresh process
+that picks up the new code on its next run. It does nothing while a live worm
+loop is running (from 15 minutes before kickoff until the games end), since that
+loop would keep its old code anyway; to ship a worm fix during a game, pull and
+restart by hand:
+
+```bash
+cd ~/ottoneu-db && git pull --ff-only && sudo systemctl restart ottoneu-live-worm.service
+```
+
+Python and web dependencies are reinstalled when `pyproject.toml` or
+`web/package-lock.json` changes. systemd units are not: they need `sudo`, so when
+a merged unit differs from the installed one the run fails, and its check stays
+down, until you run the install commands below. Local commits or conflicting
+edits in the checkout also fail the run rather than being overwritten.
+
+To pause it: `sudo systemctl stop ottoneu-auto-deploy.timer` (`start` resumes).
+
 ## Alerts
 
 Every unit runs its job through `run-checked.sh <check> <command>`, which pings
@@ -52,6 +74,7 @@ shows up. A check is created on its first ping; set its schedule then:
 |---|---|---|---|
 | `post-auctions` | 5 min | 10 min | runs every five minutes, all year |
 | `live-worm` | 1 min | 6 h | runs every minute, but a loop may run 340 minutes before it reports |
+| `auto-deploy` | 5 min | 10 min | runs every five minutes; fails when main can't be pulled or a unit needs installing |
 | `supabase-health` | 5 min | 10 min | `supabase-health.sh` checks the self-hosted API's public URL every five minutes |
 
 Without `HC_PING_KEY` in `.env` the jobs still run, unreported. DigitalOcean
@@ -59,11 +82,14 @@ Monitoring alert policies cover the machine itself (memory, disk, CPU).
 
 ## Install or update
 
+Code updates itself (see Auto-deploy). Run this on a new droplet, or when a unit
+file changed:
+
 ```bash
 cd ~/ottoneu-db && git pull && venv/bin/pip install -q -e . && (cd web && npm ci --no-audit --no-fund)
 sudo cp deploy/droplet/ottoneu-*.service deploy/droplet/ottoneu-*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now ottoneu-live-worm.timer ottoneu-post-auctions.timer ottoneu-supabase-health.timer
+sudo systemctl enable --now ottoneu-live-worm.timer ottoneu-post-auctions.timer ottoneu-supabase-health.timer ottoneu-auto-deploy.timer
 ```
 
 Node 22 comes from NodeSource's apt repo. Secrets, all mode 600 and gitignored:
@@ -81,4 +107,5 @@ Node 22 comes from NodeSource's apt repo. Secrets, all mode 600 and gitignored:
 systemctl list-timers 'ottoneu-*'
 journalctl -u ottoneu-live-worm -f
 journalctl -u ottoneu-post-auctions -f
+journalctl -u ottoneu-auto-deploy -n 50
 ```
